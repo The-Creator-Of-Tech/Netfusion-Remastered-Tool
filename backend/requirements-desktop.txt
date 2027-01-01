@@ -1,0 +1,15 @@
+fastapi==0.115.5
+uvicorn==0.32.1
+python-multipart==0.0.20
+requests==2.32.5
+httpx==0.28.1
+groq==0.37.1
+pydantic==2.11.9
+python-dotenv==1.1.1
+reportlab==4.4.4
+SQLAlchemy==2.0.44
+psutil==7.1.0
+PyYAML==6.0.3
+python-evtx==0.8.1
+nest-asyncio==1.6.0
+pyshark==0.6

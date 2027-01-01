@@ -1,3 +1,18 @@
-# NetFusion Remastered
+# NetFusion Remastered — Windows desktop migration candidate
 
-Windows desktop migration candidate. Source assembly and installer verification are in progress; no stable release yet.
+This repository packages **the original NetFusion frontend and backend**, not NetFusion 2.0's business logic. The original APIs, Prisma models and page routes are retained, with a desktop lifecycle and the requested visual theme. See `qa/FRONTEND-PARITY.md`.
+
+## Installation
+Windows 10/11 x64, standard user, internet and approximately 2 GB free space. Download the Windows candidate installer from the exact successful GitHub Actions build, run the installer and launch NetFusion. The unsigned build can display a Windows publisher warning; verify the build's SHA-256 before installing. Select local databases and allow the initial vendor downloads. The alternative is an existing dedicated MySQL and PostgreSQL database; use backups and explicitly authorize the original migrations. No default credentials or sample database are created. Register through the original NetFusion sign-up page.
+
+Local database and capture files persist in the Windows per-user application data directory. Uninstall preserves the user's data. Do not delete that directory without a backup. The original external integrations need the user's own permitted provider access. TShark/Nmap and Npcap are separate legitimate vendor prerequisites; installation of capture drivers is not silently performed. Only capture traffic you are authorized to inspect. Missing APIs or prerequisites are not deemed working.
+
+## Source and build
+Pinned originals:
+- Frontend 541059fa4f78ecf9c94c4ee861aaf4c8ac2bd38e
+- Backend 9e9cf65db858e09fc7a5f0e766b30b1c0d4fe137
+- Visual reference 36495e6a3eb6901eb2d85abeb8c54a90d3e1df1e (theme only)
+
+GitHub Actions checks out the candidate, tests its desktop transport and frontend, builds the original application and packages the Windows runtime and installer. Normal operation does not require terminal commands. Installer packaging does not establish real Windows operational parity; status remains a candidate until native installation, application APIs, persistence, live prerequisites and uninstall are independently verified.
+
+Original runtime captures, committed session snapshots, report output and local databases were not copied. No original seed scripts are executed. Existing web application's underlying defects and integration limitations are tracked in QA; testing is on controlled data only.
