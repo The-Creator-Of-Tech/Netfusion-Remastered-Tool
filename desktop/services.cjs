@@ -48,8 +48,22 @@ class Services{
   const ports={node:await port(),agent:await port(),front:await port()};
   const benv={DATABASE_URL:this.pgURL,LEGACY_DATABASE_URL:legacy,PORT:String(ports.node),NETFUSION_DESKTOP_TOKEN:this.token};
   const fenv={DATABASE_URL:this.frontURL,PORT:String(ports.front),HOSTNAME:"127.0.0.1",NEXTAUTH_URL:publicOrigin,NEXTAUTH_SECRET:cfg.authSecret,AUTH_SECRET:cfg.authSecret,AUTH_TRUST_HOST:"true",GROQ_API_KEY:cfg.groqKey||"",NETFUSION_AGENT_URL:"http://127.0.0.1:"+ports.agent,NETFUSION_NODE_URL:"http://127.0.0.1:"+ports.node};
-  this.progress("Applying original database migrations (no sample data)");
-  for(const [cwd,env,schema] of [[back,benv,"desktop-postgres/schema.prisma"],[back,benv,"legacy-prisma/schema.prisma"],[front,fenv,"prisma/schema.prisma"]])await this.run(node,[path.join(cwd,"node_modules","prisma","build","index.js"),"migrate","deploy","--schema",schema],{cwd,env,name:"migrations"});
+  this.progress("Applying original database schemas (no sample data)");
+  let existingMySQL=false, existingPG=false;
+  if(cfg.mode==="external"){
+    const c=await mysql.createConnection(this.frontURL);
+    try{const [rows]=await c.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE()");existingMySQL=Number(rows[0].n)>0;}finally{await c.end();}
+    const c2=new Client({connectionString:this.pgURL});await c2.connect();
+    try{const r=await c2.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema='public'");existingPG=Number(r.rows[0].n)>0;}finally{await c2.end();}
+  }
+  for(const [cwd,env,schema,existing] of [[back,benv,"desktop-postgres/schema.prisma",existingPG],[back,benv,"legacy-prisma/schema.prisma",false],[front,fenv,"prisma/schema.prisma",existingMySQL]]){
+    const args=[path.join(cwd,"node_modules","prisma","build","index.js")];
+    // Existing external data is never reset or migrated across an unverified
+    // schema. A matching schema may be used without touching migration history.
+    if(existing)args.push("migrate","diff","--from-url",env.DATABASE_URL,"--to-schema-datamodel",schema,"--exit-code");
+    else args.push("migrate","deploy","--schema",schema);
+    await this.run(node,args,{cwd,env,name:"migrations"});
+  }
   const headers={"x-netfusion-internal":this.token};const health=async(url)=>{const r=await fetch(url,{headers,signal:AbortSignal.timeout(2000)});return r.ok;};
   this.progress("Starting investigation persistence");
   await this.run(node,[path.join(back,"dist","index.js")],{cwd:back,env:benv,name:"persistence",background:true});

@@ -27,7 +27,8 @@ jobs:
         run: |
           $f=Get-ChildItem release-windows/*Setup.exe
           if (!$f) { throw 'Installer missing' }
-          Get-FileHash $f -Algorithm SHA256 | Format-Table | Out-File release-windows/SHA256.txt
+          $digest=(Get-FileHash $f -Algorithm SHA256).Hash
+          "$digest  $($f.Name)" | Out-File -Encoding ascii release-windows/SHA256.txt
           Get-Item $f | Select-Object Name,Length
       - uses: actions/upload-artifact@v4
         with:

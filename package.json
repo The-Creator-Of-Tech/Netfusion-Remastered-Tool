@@ -8,7 +8,7 @@
   "scripts": {
     "test": "node --test desktop/tests/*.test.cjs",
     "stage:windows": "pwsh -NoProfile -File scripts/stage-windows.ps1",
-    "package:windows": "electron-builder --win nsis --x64",
+    "package:windows": "electron-builder --win nsis --x64 --publish never",
     "desktop:dev": "electron ."
   },
   "dependencies": {

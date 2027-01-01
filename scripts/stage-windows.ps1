@@ -11,7 +11,13 @@ New-Item -ItemType Directory -Force stage/node | Out-Null
 Copy-Item "$expanded/node-v22.22.0-win-x64/node.exe","$expanded/node-v22.22.0-win-x64/LICENSE" stage/node
 $py = python -c "import sys;print(sys.base_prefix)"
 New-Item -ItemType Directory -Force stage/python | Out-Null
-Copy-Item "$py/*" stage/python -Recurse -Force
+foreach ($directory in @('DLLs','Lib')) {
+  Copy-Item "$py/$directory" stage/python -Recurse -Force
+}
+Get-ChildItem $py -File | Where-Object { $_.Name -match '^(python(w|3)?\.exe|python[0-9]*\.dll|vcruntime.*\.dll|LICENSE.*|NEWS.*)$' } | Copy-Item -Destination stage/python -Force
+if (Test-Path stage/python/Lib/site-packages) { Remove-Item stage/python/Lib/site-packages -Recurse -Force }
+if (Test-Path stage/python/Lib/test) { Remove-Item stage/python/Lib/test -Recurse -Force }
+New-Item -ItemType Directory -Force stage/python/Lib/site-packages | Out-Null
 python -m pip install --disable-pip-version-check --target stage/python/Lib/site-packages -r backend/requirements-desktop.txt
 Check
 Push-Location frontend
@@ -28,6 +34,7 @@ npm run test
 Check
 npm run build
 Check
+if (Test-Path .next/cache) { Remove-Item .next/cache -Recurse -Force }
 Pop-Location
 Push-Location backend
 $env:DATABASE_URL='postgresql://build:build@127.0.0.1:5432/build'

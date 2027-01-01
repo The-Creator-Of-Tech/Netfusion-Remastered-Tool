@@ -10,9 +10,10 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized", code: "UNAUTHORIZED" }, { status: 401 });
   }
 
+  const desktop=Boolean(process.env.NETFUSION_DESKTOP_TOKEN);
   const health: Record<string, "healthy" | "unhealthy" | "unknown"> = {
     database: "unhealthy",
-    backend: "healthy",
+    backend: desktop?"unhealthy":"healthy",
     captureAgent: "unhealthy",
     aiProviders: "unhealthy",
     repositoryServer: "unhealthy",
@@ -22,7 +23,7 @@ export async function GET() {
   try {
     await prisma.$queryRaw`SELECT 1`;
     health.database = "healthy";
-    health.repositoryServer = "healthy";
+    if(!desktop)health.repositoryServer = "healthy";
   } catch (error) {
     console.error("Database health check failed:", error);
   }
@@ -30,7 +31,7 @@ export async function GET() {
   // 2. Capture Agent Check
   try {
     const agentUrl = desktopAgent();
-    const res = await agentFetch(agentUrl, { signal: AbortSignal.timeout(3000) });
+    const res = await agentFetch(agentUrl+(desktop?"/__desktop/health":""), { signal: AbortSignal.timeout(3000) });
     if (res.ok) {
       health.captureAgent = "healthy";
     }
@@ -38,10 +39,14 @@ export async function GET() {
     console.error("Capture Agent health check failed:", error);
   }
 
-  // 3. AI Providers Check
-  if (process.env.GROQ_API_KEY) {
-    health.aiProviders = "healthy";
+  if(desktop){
+    try{
+      const res=await agentFetch(process.env.NETFUSION_NODE_URL+"/__desktop/health",{signal:AbortSignal.timeout(3000)});
+      if(res.ok){health.backend="healthy";health.repositoryServer="healthy";}
+    }catch{}
   }
+  // A configured key does not establish an available external inference service.
+  if (process.env.GROQ_API_KEY) health.aiProviders = desktop?"unknown":"healthy";
 
   return NextResponse.json(health);
 }

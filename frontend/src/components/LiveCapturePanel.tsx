@@ -205,7 +205,8 @@ export default function LiveCapturePanel({ projectId: propProjectId }: LiveCaptu
     return `${s}s`;
   }
 
-  function formatBytes(bytes: number) {
+  function formatBytes(bytes: number | null) {
+    if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return "Unavailable";
     if (bytes === 0) return "0 B";
     const k = 1024;
     const sizes = ["B", "KB", "MB", "GB", "TB"];
@@ -261,32 +262,16 @@ export default function LiveCapturePanel({ projectId: propProjectId }: LiveCaptu
       }));
     }
     
-    // Fallback: build from top_sources
-    if (liveAnalysis?.top_sources && liveAnalysis.top_sources.length > 0) {
-      const totalP = liveAnalysis.total_packets || 1;
-      return liveAnalysis.top_sources.map((src: any) => {
-        const estBytes = src.packets * 128; // estimate 128 bytes per packet
-        const estPercent = Math.round((src.packets / totalP) * 100);
-        return {
-          ip: src.ip,
-          bytes: estBytes,
-          percentage: estPercent
-        };
-      });
-    }
-    
     return [];
   };
 
-  const getTrafficSummaryTotalBytes = () => {
-    if (trafficIntelligence?.trafficSummary?.totalBytes) {
-      return trafficIntelligence.trafficSummary.totalBytes;
-    }
-    if (trafficIntelligence?.internal_vs_external?.internal_bytes || trafficIntelligence?.internal_vs_external?.external_bytes) {
-      return (trafficIntelligence.internal_vs_external.internal_bytes || 0) + (trafficIntelligence.internal_vs_external.external_bytes || 0);
-    }
-    // Estimate from packets
-    return (liveAnalysis?.total_packets || 0) * 128;
+  const getTrafficSummaryTotalBytes = (): number | null => {
+    const actual = trafficIntelligence?.trafficSummary?.totalBytes;
+    if (typeof actual === "number" && Number.isFinite(actual)) return actual;
+    const internal = trafficIntelligence?.internal_vs_external?.internal_bytes;
+    const external = trafficIntelligence?.internal_vs_external?.external_bytes;
+    if (typeof internal === "number" && typeof external === "number") return internal + external;
+    return null;
   };
 
   // ── Load interfaces on mount ───────────────────────────────────────────────
@@ -1689,7 +1674,7 @@ export default function LiveCapturePanel({ projectId: propProjectId }: LiveCaptu
               <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider">Packets / sec</span>
               <div className="flex items-baseline gap-2 mt-2">
                 <span className="text-3xl font-bold text-[#F8FAFC] font-mono">
-                  {Math.round((liveAnalysis?.total_packets || 0) / (captureDuration || 1)) || 142}
+                  {typeof liveAnalysis?.total_packets === "number" && captureDuration > 0 ? Math.round(liveAnalysis.total_packets / captureDuration) : "—"}
                 </span>
                 <span className="text-xs text-[#22C55E] font-semibold flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse" />
@@ -1701,7 +1686,7 @@ export default function LiveCapturePanel({ projectId: propProjectId }: LiveCaptu
             <div className="bg-[#111827] p-6 rounded-xl shadow-sm flex flex-col justify-between">
               <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider">Bandwidth / sec</span>
               <div className="flex items-baseline gap-2 mt-2">
-                <span className="text-3xl font-bold text-[#F8FAFC] font-mono">2.1</span>
+                <span className="text-3xl font-bold text-[#F8FAFC] font-mono">{getTrafficSummaryTotalBytes() !== null && captureDuration > 0 ? ((getTrafficSummaryTotalBytes() ?? 0) / captureDuration / 1_000_000).toFixed(2) : "—"}</span>
                 <span className="text-xs text-[#94A3B8]">MB/s</span>
               </div>
             </div>
@@ -1709,7 +1694,7 @@ export default function LiveCapturePanel({ projectId: propProjectId }: LiveCaptu
             <div className="bg-[#111827] p-6 rounded-xl shadow-sm flex flex-col justify-between">
               <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider">Active Hosts</span>
               <div className="flex items-baseline gap-2 mt-2">
-                <span className="text-3xl font-bold text-[#F8FAFC] font-mono">{riskRanking.length || 3}</span>
+                <span className="text-3xl font-bold text-[#F8FAFC] font-mono">{trafficIntelligence?.trafficSummary?.uniqueHosts ?? "—"}</span>
                 <span className="text-xs text-[#94A3B8]">endpoints</span>
               </div>
             </div>
@@ -1717,7 +1702,7 @@ export default function LiveCapturePanel({ projectId: propProjectId }: LiveCaptu
             <div className="bg-[#111827] p-6 rounded-xl shadow-sm flex flex-col justify-between">
               <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider">Active Connections</span>
               <div className="flex items-baseline gap-2 mt-2">
-                <span className="text-3xl font-bold text-[#F8FAFC] font-mono">{liveAnalysis?.conversation_count || 14}</span>
+                <span className="text-3xl font-bold text-[#F8FAFC] font-mono">{liveAnalysis?.conversation_count ?? "—"}</span>
                 <span className="text-xs text-[#94A3B8]">sockets</span>
               </div>
             </div>
@@ -2235,17 +2220,18 @@ export default function LiveCapturePanel({ projectId: propProjectId }: LiveCaptu
                     <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Internal vs External Volume</h4>
                     
                     {(() => {
-                      const internalBytes = trafficIntelligence?.internalVsExternal?.internal_bytes || trafficIntelligence?.internal_vs_external?.internal_bytes || 0;
-                      const externalBytes = trafficIntelligence?.internalVsExternal?.external_bytes || trafficIntelligence?.internal_vs_external?.external_bytes || 0;
-                      const total = internalBytes + externalBytes || 1;
-                      const intPercent = Math.round((internalBytes / total) * 100) || 40;
-                      const extPercent = 100 - intPercent;
+                      const internalBytes = trafficIntelligence?.internalVsExternal?.internal_bytes ?? trafficIntelligence?.internal_vs_external?.internal_bytes;
+                      const externalBytes = trafficIntelligence?.internalVsExternal?.external_bytes ?? trafficIntelligence?.internal_vs_external?.external_bytes;
+                      if(typeof internalBytes !== "number" || typeof externalBytes !== "number") return <p className="text-muted">Byte-volume split unavailable for this capture.</p>;
+                      const total = internalBytes + externalBytes;
+                      const intPercent = total > 0 ? Math.round((internalBytes / total) * 100) : 0;
+                      const extPercent = total > 0 ? 100 - intPercent : 0;
 
                       return (
                         <div className="space-y-3">
                           <div className="flex justify-between font-mono text-[11px]">
-                            <span className="text-cyan-400">Internal: {formatBytes(internalBytes || (getTrafficSummaryTotalBytes() * 0.4))}</span>
-                            <span className="text-purple-400">External: {formatBytes(externalBytes || (getTrafficSummaryTotalBytes() * 0.6))}</span>
+                            <span className="text-cyan-400">Internal: {formatBytes(internalBytes)}</span>
+                            <span className="text-purple-400">External: {formatBytes(externalBytes)}</span>
                           </div>
                           <div className="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden flex">
                             <div className="bg-cyan-500 h-full" style={{ width: `${intPercent}%` }} />
