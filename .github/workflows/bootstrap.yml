@@ -1,0 +1,66 @@
+name: Reconstruct and build audited desktop candidate
+on:
+  push:
+    branches: ['feature/desktop-remaster']
+    paths:
+      - 'bootstrap/**'
+      - '.github/workflows/bootstrap.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconstruct:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.publish.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reconstruct and verify exact audited source tree
+        run: python3 bootstrap/reconstruct.py
+      - name: Commit exact assembled files
+        id: publish
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --cached --stat | tail -1
+          git diff --cached --quiet || git commit -m "Assemble and verify pinned NetFusion desktop candidate"
+          git push origin HEAD:refs/heads/feature/desktop-remaster
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  windows:
+    needs: reconstruct
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.reconstruct.outputs.revision }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm test
+      - run: npm run stage:windows
+        shell: pwsh
+      - run: npm run package:windows
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify installer bytes
+        shell: pwsh
+        run: |
+          $f=Get-ChildItem release-windows/*Setup.exe
+          if (!$f) { throw 'Installer missing' }
+          Get-FileHash $f -Algorithm SHA256 | Format-Table | Out-File release-windows/SHA256.txt
+          Get-Item $f | Select-Object Name,Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetFusion-Windows-x64-candidate
+          path: |
+            release-windows/*Setup.exe
+            release-windows/SHA256.txt
+          if-no-files-found: error
