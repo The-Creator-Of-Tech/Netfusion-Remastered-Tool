@@ -36,3 +36,36 @@ jobs:
             release-windows/*Setup.exe
             release-windows/SHA256.txt
           if-no-files-found: error
+      - name: Fresh installation and actual packaged application acceptance
+        shell: pwsh
+        run: |
+          $installer=Get-ChildItem release-windows/*Setup.exe | Select-Object -First 1
+          $install=Start-Process $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exit $($install.ExitCode)" }
+          $app=Join-Path $env:LOCALAPPDATA 'Programs/NetFusion Remastered/NetFusion Remastered.exe'
+          if (!(Test-Path $app)) { throw "Installed executable missing: $app" }
+          node scripts/smoke-installed.cjs "$app" "installed-evidence"
+          if ($LASTEXITCODE -ne 0) { throw 'Installed interactive acceptance failed' }
+      - name: Clean uninstall and verify preserved data
+        if: always()
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:LOCALAPPDATA 'Programs/NetFusion Remastered'
+          $uninstaller=Join-Path $base 'Uninstall NetFusion Remastered.exe'
+          if (Test-Path $uninstaller) {
+            $store=Join-Path $env:APPDATA 'NetFusion Remastered'
+            $wasData=Test-Path $store
+            $u=Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
+            if ($u.ExitCode -ne 0) { throw "Uninstaller exit $($u.ExitCode)" }
+            if (Test-Path (Join-Path $base 'NetFusion Remastered.exe')) { throw 'Executable remains after uninstall' }
+            if ($wasData -and !(Test-Path $store)) { throw 'User application data was deleted' }
+            Write-Output 'Native Windows uninstall verification passed'
+          } else {
+            Write-Output 'Uninstaller not available; this step did not verify uninstall'
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: NetFusion-installed-acceptance-evidence
+          path: installed-evidence
+          if-no-files-found: warn

@@ -1,0 +1,43 @@
+"use strict";
+const {_electron}=require("playwright"),path=require("node:path"),fs=require("node:fs");
+const executable=process.argv[2],output=process.argv[3]||"installed-evidence";
+const email="desktop-qa-"+Date.now()+"@example.test",password="FixtureOnly-Desktop-2027",project="QA local persistence "+Date.now();
+const results=[];
+function pass(name){results.push({name,status:"PASS"});console.log("PASS",name);}
+async function launch(){return _electron.launch({executablePath:executable,timeout:60000});}
+async function openDashboard(app){
+ const win=await app.firstWindow();
+ await win.waitForURL(/^http:\/\/127\.0\.0\.1:/,{timeout:15*60_000});
+ const origin=new URL(win.url()).origin;
+ await win.goto(origin+"/dashboard");
+ if(win.url().includes("/login")){
+  await win.locator("#email").fill(email);await win.locator("#password").fill(password);await win.locator('button[type="submit"]').click();
+  await win.waitForURL(/\/dashboard/,{timeout:30000});
+ }
+ return win;
+}
+(async()=>{
+ fs.mkdirSync(output,{recursive:true});let instance;
+ try{
+  instance=await launch();const win=await instance.firstWindow();
+  await win.waitForLoadState("domcontentloaded");pass("installed Electron executable launches");
+  if(win.url().startsWith("file:")){
+   await win.getByRole("button",{name:"Start NetFusion"}).click();
+  }
+  await win.waitForURL(/^http:\/\/127\.0\.0\.1:/,{timeout:15*60_000});
+  const origin=new URL(win.url()).origin;pass("local managed services, migrations and renderer ready");
+  await win.goto(origin+"/register");await win.locator("#name").fill("Controlled Desktop QA");await win.locator("#email").fill(email);await win.locator("#password").fill(password);
+  await win.locator('button[type="submit"]').click();await win.waitForURL(/\/login/,{timeout:30000});pass("real original account registration");
+  await win.locator("#email").fill(email);await win.locator("#password").fill(password);await win.locator('button[type="submit"]').click();await win.waitForURL(/\/dashboard/,{timeout:30000});pass("real original login");
+  await win.getByRole("button",{name:"New Project",exact:true}).click();
+  await win.getByPlaceholder(/e\.g\.|project/i).first().fill(project);
+  await win.getByRole("button",{name:"Create Project",exact:true}).click();
+  await win.getByText(project,{exact:true}).first().waitFor({timeout:30000});
+  pass("actual original project creation");await win.screenshot({path:path.join(output,"dashboard.png")});
+  await instance.close();instance=null;
+  instance=await launch();const restarted=await openDashboard(instance);await restarted.getByText(project,{exact:true}).first().waitFor({timeout:30000});
+  pass("original project survives complete desktop process restart");
+  await restarted.screenshot({path:path.join(output,"restart.png")});
+ }catch(e){results.push({name:"Installed acceptance",status:"FAIL",reason:String(e.message).slice(0,400)});console.error(e.message);process.exitCode=1;if(instance){try{const win=await instance.firstWindow();await win.screenshot({path:path.join(output,"failure.png")});}catch{}}}
+ finally{if(instance)await instance.close().catch(()=>{});fs.writeFileSync(path.join(output,"results.json"),JSON.stringify(results,null,2));}
+})();

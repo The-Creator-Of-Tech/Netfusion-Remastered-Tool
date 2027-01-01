@@ -33,6 +33,10 @@ async function startGateway(){
     const embedded=guardedPath.match(/^\/projects\/([^/]+)\/|^\/capture\/session\/([^/]+)/);
     if(embedded&&(embedded[1]||embedded[2])!==project)return deny(res,403,"Project mismatch");
     headers["x-netfusion-project"]=project;
+    if((req.headers["content-type"]||"").includes("multipart/form-data")){
+      const length=Number(req.headers["content-length"]);
+      if(!Number.isSafeInteger(length)||length<0||length>257*1024*1024||req.headers["transfer-encoding"])return deny(res,413,"Capture upload exceeds allowed bound");
+    }
     if((req.headers["content-type"]||"").includes("application/json")){
      const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>4*1024*1024)return deny(res,413,"JSON too large");chunks.push(c);}
      const body=Buffer.concat(chunks);let parsed;try{parsed=body.length?JSON.parse(body):{};}catch{return deny(res,400,"Invalid JSON");}

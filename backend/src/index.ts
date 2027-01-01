@@ -114,20 +114,21 @@ app.put("/api/projects/:id/capture-session", async (req, res) => {
   const projectId = req.params.id;
   const payload = req.body || {};
 
+  const asStoredText=(value:any)=>value==null?null:typeof value==="string"?value:JSON.stringify(value);
   const data = {
     projectId,
     captureId: payload.captureId || null,
     packetCount: payload.packetCount || 0,
-    analysis: payload.analysis || null,
-    timeline: payload.timeline || null,
-    alerts: payload.alerts || null,
-    iocs: payload.iocs || null,
-    correlations: payload.correlations || null,
-    mitre: payload.mitre || null,
-    riskRanking: payload.riskRanking || null,
-    attackStory: payload.attackStory || null,
-    investigationPlan: payload.investigationPlan || null,
-    executiveReport: payload.executiveReport || null
+    analysis: asStoredText(payload.analysis),
+    timeline: asStoredText(payload.timeline),
+    alerts: asStoredText(payload.alerts),
+    iocs: asStoredText(payload.iocs),
+    correlations: asStoredText(payload.correlations),
+    mitre: asStoredText(payload.mitre),
+    riskRanking: asStoredText(payload.riskRanking),
+    attackStory: asStoredText(payload.attackStory),
+    investigationPlan: asStoredText(payload.investigationPlan),
+    executiveReport: asStoredText(payload.executiveReport)
   };
 
   try {

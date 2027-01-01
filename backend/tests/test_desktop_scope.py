@@ -26,3 +26,12 @@ def test_queried_destination_is_not_source_host_name():
     assert result["deviceName"] is None and result["hostname"] is None
     result=resolve_device_identity({"dhcp_hostname":"test-device"})
     assert result["deviceName"]=="test-device"
+
+def test_source_identity_is_not_inherited_by_destination():
+    from services.asset_service import build_assets_from_packets
+    source={"mac_src":"02:00:00:00:00:01","src":"0.0.0.0","hostname":"qa-device","deviceName":"qa-device","identityEvidence":[{"source":"dhcp_hostname","name":"qa-device","confidence":95}],"protocol":"DHCP"}
+    result=build_assets_from_packets([{**source,"mac_dst":"FF:FF:FF:FF:FF:FF","dst":"255.255.255.255"},{**source,"mac_dst":"02:00:00:00:00:02","dst":"192.0.2.2"}])
+    assert all(a.get("macAddress")!="FF:FF:FF:FF:FF:FF" for a in result)
+    source_asset=next(a for a in result if a.get("macAddress")=="02:00:00:00:00:01")
+    destination=next(a for a in result if a.get("macAddress")=="02:00:00:00:00:02")
+    assert source_asset["deviceName"]=="qa-device" and destination["deviceName"] is None

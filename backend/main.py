@@ -2986,6 +2986,8 @@ async def analyze_pcap(
             persisted_session = session_repository.persist_session_to_prisma(project_id, session)
             if not persisted_session:
                 print("=== CAPTURE SESSION PRISMA SAVE FAILED ===")
+                if _desktop_token:
+                    return JSONResponse({"error":"Capture decoded but database persistence failed; original source preserved for recovery"},status_code=503)
 
             try:
                 inv = {
@@ -3010,8 +3012,12 @@ async def analyze_pcap(
                 persisted = capture_repository.persist_investigation_to_prisma(project_id, inv)
                 if persisted:
                     inv["prismaId"] = persisted.get("id")
+                elif _desktop_token:
+                    return JSONResponse({"error":"Capture decoded but investigation indexing failed; original source preserved"},status_code=503)
             except Exception:
                 print("=== PCAP ANALYZE PERSIST FAILED ===")
+                if _desktop_token:
+                    return JSONResponse({"error":"Capture decoded but investigation indexing failed; original source preserved"},status_code=503)
 
         return result
 

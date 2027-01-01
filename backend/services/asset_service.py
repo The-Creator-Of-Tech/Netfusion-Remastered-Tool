@@ -8,6 +8,7 @@ This module has no knowledge of FastAPI, routes, or Prisma.
 """
 
 import uuid
+import ipaddress
 
 from core.constants import (
     DEFAULT_VENDOR,
@@ -122,6 +123,24 @@ def update_asset_with_observation(
     """
     mac = normalize_mac(observation.get("mac"))
     ip = observation.get("ip")
+    # A group address/pseudo-address is traffic context, never an endpoint.
+    if mac:
+        try:
+            if int(mac.split(":")[0],16)&1:
+                return None
+        except (ValueError,IndexError):
+            mac=None
+    if ip:
+        try:
+            address=ipaddress.ip_address(ip)
+            if address.is_multicast or str(address)=="255.255.255.255":
+                return None
+            if address.is_unspecified:
+                ip=None
+        except ValueError:
+            ip=None
+    if not mac and not ip:
+        return None
     hostname = observation.get("hostname")
     device_name = observation.get("deviceName") or hostname
     identity_evidence = observation.get("identityEvidence") or []
@@ -267,10 +286,10 @@ def build_assets_from_packets(packets: list) -> list:
         dst_observation = {
             "mac":              packet.get("mac_dst"),
             "ip":               packet.get("dst"),
-            "hostname":         packet.get("hostname"),
-            "deviceName":       packet.get("deviceName"),
-            "identityEvidence": packet.get("identityEvidence"),
-            "operatingSystem":  packet.get("operatingSystem"),
+            "hostname":         None,
+            "deviceName":       None,
+            "identityEvidence": [],
+            "operatingSystem":  None,
             "protocol":         packet.get("protocol"),
             "time":             packet.get("time"),
         }
