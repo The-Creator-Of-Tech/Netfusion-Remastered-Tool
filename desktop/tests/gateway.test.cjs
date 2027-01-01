@@ -6,6 +6,8 @@ test("Reject missing desktop credential; protect internal routes; reject other o
  g.setTargets({front:"http://127.0.0.1:1",agent:"http://127.0.0.1:1",token:"private"});
  const h={"x-netfusion-desktop":g.browserToken};
  r=await fetch(g.origin+"/api/__desktop/ready",{headers:h});assert.equal(r.status,404);
+ r=await fetch(g.origin+"/api/desktop-internal/ready",{headers:h});assert.equal(r.status,404);
+ r=await fetch(g.origin+"/api/desktop-internal/session",{headers:h});assert.equal(r.status,404);
  r=await fetch(g.origin+"/",{headers:{...h,origin:"https://example.com"}});assert.equal(r.status,403);
  r=await fetch(g.origin+"/__agent/capture/interfaces",{headers:h});assert.equal(r.status,403);
  }finally{g.close();}

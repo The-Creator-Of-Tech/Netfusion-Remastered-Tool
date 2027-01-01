@@ -16,7 +16,7 @@ async function startGateway(){
    if(/[%?#\\]/.test(normalized)||normalized.split("/").some(s=>s==="."||s===".."))return deny(res,403,"Unexpected path");
    const agent=normalized.startsWith("/__agent/");
    if(agent&&normalized.slice("/__agent".length).startsWith("//"))return deny(res,403,"Unexpected path");
-   if(normalized.startsWith("/api/__desktop/"))return deny(res,404,"Not found");
+   if(normalized==="/api/desktop-internal"||normalized.startsWith("/api/desktop-internal/")||normalized.startsWith("/api/__desktop/"))return deny(res,404,"Not found");
    const headers={...req.headers,"x-netfusion-internal":targets.token};delete headers["x-netfusion-desktop"];delete headers["x-netfusion-project"];
    let target;
    if(agent){
@@ -25,7 +25,7 @@ async function startGateway(){
     if(!match)return deny(res,403,"Open an authorized project first");
     const project=match[1];
     for(const k of ["project_id","projectId"])if(url.searchParams.has(k)&&url.searchParams.get(k)!==project)return deny(res,403,"Project mismatch");
-    const auth=await fetch(targets.front+"/api/__desktop/session?projectId="+encodeURIComponent(project)+"&method="+encodeURIComponent(req.method),{headers:{cookie:req.headers.cookie||"","x-netfusion-internal":targets.token,host:req.headers.host},signal:AbortSignal.timeout(10000)});
+    const auth=await fetch(targets.front+"/api/desktop-internal/session?projectId="+encodeURIComponent(project)+"&method="+encodeURIComponent(req.method),{headers:{cookie:req.headers.cookie||"","x-netfusion-internal":targets.token,host:req.headers.host},signal:AbortSignal.timeout(10000)});
     if(!auth.ok)return deny(res,auth.status===401?401:403,"Project access denied");
     const guardedPath=normalized.slice("/__agent".length);
     if(!guardedPath.startsWith("/")||guardedPath.startsWith("//"))return deny(res,403,"Unexpected path");

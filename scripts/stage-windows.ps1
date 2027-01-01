@@ -34,6 +34,10 @@ npm run test
 Check
 npm run build
 Check
+$manifest=Get-Content .next/server/app-paths-manifest.json -Raw | ConvertFrom-Json -AsHashtable
+foreach($route in @('/api/desktop-internal/ready/route','/api/desktop-internal/session/route')) {
+  if (!$manifest.ContainsKey($route)) { throw "Private desktop API route missing from actual Next build: $route" }
+}
 if (Test-Path .next/cache) { Remove-Item .next/cache -Recurse -Force }
 Pop-Location
 Push-Location backend

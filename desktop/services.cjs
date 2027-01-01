@@ -33,7 +33,7 @@ class Services{
    await fsp.writeFile(ini,"[mysqld]\ndatadir="+md.replaceAll("\\","/")+"\nbind-address=127.0.0.1\nport="+mysqlPort+"\n");
    if(!fs.existsSync(path.join(md,"mysql"))){if((await fsp.readdir(md)).length)throw new Error("Existing MariaDB data requires recovery.");await this.run(path.join(mb,"mariadb-install-db.exe"),["--datadir="+md,"--password="+cfg.mysqlRoot,"--port="+mysqlPort],{name:"mysql-init"});}
    await this.run(path.join(mb,"mariadbd.exe"),["--defaults-file="+ini,"--console"],{name:"mysql",background:true});
-   this.mysql={host:"127.0.0.1",port:mysqlPort,user:"root",password:cfg.mysqlRoot};
+   this.mysql={host:"127.0.0.1",port:mysqlPort,user:"root",password:cfg.mysqlRoot,connectTimeout:5000};
    await waitFor(async()=>{const c=await mysql.createConnection(this.mysql);try{await c.query("SELECT 1");return true;}finally{await c.end();}},"MariaDB");
    const c=await mysql.createConnection(this.mysql);
    try{await c.query("CREATE DATABASE IF NOT EXISTS netfusion CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");await c.query("CREATE USER IF NOT EXISTS 'netfusion'@'127.0.0.1' IDENTIFIED BY ?",[cfg.mysqlPassword]);await c.query("GRANT ALL PRIVILEGES ON netfusion.* TO 'netfusion'@'127.0.0.1'");}finally{await c.end();}
@@ -76,18 +76,23 @@ class Services{
   this.agentURL="http://127.0.0.1:"+ports.agent;await waitFor(()=>health(this.agentURL+"/__desktop/health"),"Investigation agent");
   this.progress("Starting NetFusion desktop");
   await this.run(node,[path.join(front,"node_modules","next","dist","bin","next"),"start","-H","127.0.0.1","-p",String(ports.front)],{cwd:front,env:fenv,name:"frontend",background:true});
-  this.frontURLRuntime="http://127.0.0.1:"+ports.front;await waitFor(()=>health(this.frontURLRuntime+"/api/__desktop/ready"),"NetFusion frontend");
+  this.frontURLRuntime="http://127.0.0.1:"+ports.front;await waitFor(()=>health(this.frontURLRuntime+"/api/desktop-internal/ready"),"NetFusion frontend");
   return {front:this.frontURLRuntime,agent:this.agentURL,token:this.token};
  }
  async stop(){
-  if(this.stopping)return;this.stopping=true;this.cancel.abort();
+  if(this.stopPromise)return this.stopPromise;
+  this.stopping=true;this.cancel.abort();
+  this.stopPromise=this.stopOwned();
+  return this.stopPromise;
+ }
+ async stopOwned(){
   const headers={"x-netfusion-internal":this.token};
   for(const url of [this.agentURL,this.nodeURL])if(url)try{await fetch(url+"/__desktop/shutdown",{method:"POST",headers,signal:AbortSignal.timeout(2000)});}catch{}
   await sleep(500);
-  const stopChild=async({child,exited})=>{if(child.exitCode===null&&!child.killed){child.kill();await Promise.race([exited.catch(()=>{}),sleep(2000)]);}};
+  const stopChild=async({child,exited})=>{if(child.exitCode===null&&child.signalCode===null&&!child.killed){child.kill();await Promise.race([exited.catch(()=>{}),sleep(2000)]);}};
   for(const entry of [...this.children].reverse())if(entry.name!=="mysql")await stopChild(entry);
-  if(this.mysql)try{const c=await mysql.createConnection(this.mysql);try{await c.query("SHUTDOWN");}finally{await c.end().catch(()=>{});}}catch{}
-  if(this.pg)try{await this.run(this.pg.ctl,["stop","-D",this.pg.data,"-w","-m","fast"],{name:"postgres-stop"});}catch{}
+  if(this.mysql)try{const c=await mysql.createConnection(this.mysql);try{await c.query({sql:"SHUTDOWN",timeout:5000});}finally{c.destroy();}}catch{}
+  if(this.pg)try{await this.run(this.pg.ctl,["stop","-D",this.pg.data,"-w","-m","fast","-t","10"],{name:"postgres-stop",timeout:15000});}catch{}
   for(const entry of this.children)if(entry.name==="mysql"){await Promise.race([entry.exited.catch(()=>{}),sleep(3000)]);await stopChild(entry);}
   this.children=[];
  }

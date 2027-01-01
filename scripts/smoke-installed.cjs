@@ -5,6 +5,12 @@ const email="desktop-qa-"+Date.now()+"@example.test",password="FixtureOnly-Deskt
 const results=[];
 function pass(name){results.push({name,status:"PASS"});console.log("PASS",name);}
 async function launch(){return _electron.launch({executablePath:executable,timeout:60000});}
+async function closeInstalled(instance){
+ let timer;
+ try{await Promise.race([instance.close(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Installed application did not shut down within 45 seconds")),45000);})]);}
+ catch(error){const proc=instance.process();if(proc&&proc.exitCode===null)proc.kill();throw error;}
+ finally{clearTimeout(timer);}
+}
 async function openDashboard(app){
  const win=await app.firstWindow();
  await win.waitForURL(/^http:\/\/127\.0\.0\.1:/,{timeout:15*60_000});
@@ -43,11 +49,14 @@ async function openDashboard(app){
   await win.getByText("Overview",{exact:true}).first().waitFor({timeout:30000});
   pass("actual original project workspace opens against migrated schema");
   await win.screenshot({path:path.join(output,"workspace.png")});
-  await instance.close();instance=null;
+  await closeInstalled(instance);instance=null;
   instance=await launch();const restarted=await openDashboard(instance);await restarted.getByText(project,{exact:true}).first().waitFor({timeout:30000});
   pass("original project survives complete desktop process restart");
   await restarted.getByText(project,{exact:true}).first().click();await restarted.waitForURL(/\/dashboard\/projects\//,{timeout:30000});await restarted.getByText("Overview",{exact:true}).first().waitFor({timeout:30000});pass("original project workspace remains usable after restart");
   await restarted.screenshot({path:path.join(output,"restart.png")});
  }catch(e){results.push({name:"Installed acceptance",status:"FAIL",reason:String(e.message).slice(0,400)});console.error(e.message);process.exitCode=1;if(instance){try{const win=await instance.firstWindow();await win.screenshot({path:path.join(output,"failure.png"),fullPage:true});}catch{}}}
- finally{if(instance)await instance.close().catch(()=>{});fs.writeFileSync(path.join(output,"results.json"),JSON.stringify(results,null,2));}
+ finally{
+  fs.writeFileSync(path.join(output,"results.json"),JSON.stringify(results,null,2));
+  if(instance)try{await closeInstalled(instance);}catch(error){results.push({name:"Installed shutdown",status:"FAIL",reason:error.message});fs.writeFileSync(path.join(output,"results.json"),JSON.stringify(results,null,2));process.exitCode=1;}
+ }
 })();
