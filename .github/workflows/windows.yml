@@ -3,6 +3,8 @@ on:
   push:
     branches: [main, 'feature/**']
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: windows-latest
@@ -11,12 +13,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.22.0
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.12.10'
       - run: npm ci
       - run: npm test
+      - run: python -m pip install --disable-pip-version-check pytest==9.2.0 -r backend/requirements-desktop.txt
+      - run: python scripts/backend-regression.py
       - run: npm run stage:windows
         shell: pwsh
       - run: npm run package:windows
@@ -30,6 +34,7 @@ jobs:
           $digest=(Get-FileHash $f -Algorithm SHA256).Hash
           "$digest  $($f.Name)" | Out-File -Encoding ascii release-windows/SHA256.txt
           Get-Item $f | Select-Object Name,Length
+          Write-Output "Installer SHA256: $digest"
       - uses: actions/upload-artifact@v4
         with:
           name: NetFusion-Windows-x64-candidate
@@ -47,6 +52,20 @@ jobs:
           if (!(Test-Path $app)) { throw "Installed executable missing: $app" }
           node scripts/smoke-installed.cjs "$app" "installed-evidence"
           if ($LASTEXITCODE -ne 0) { throw 'Installed interactive acceptance failed' }
+      - name: Collect sanitized test-only startup diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force installed-evidence | Out-Null
+          $logDir=Join-Path $env:APPDATA 'NetFusion Remastered/logs'
+          if (Test-Path $logDir) {
+            Get-ChildItem $logDir -File -Filter '*.log' | ForEach-Object {
+              $clean=(Get-Content $_.FullName -Tail 30) -replace '(?i)(mysql|postgresql)://\S+', '[database-url]' -replace '(?i)(api.?key|password|token)\s*[:=]\s*\S+', '$1=[redacted]' -replace '\b[0-9a-fA-F]{32,}\b','[redacted]'
+              "=== $($_.Name) ===" | Out-File installed-evidence/services-sanitized.txt -Append
+              $clean | Out-File installed-evidence/services-sanitized.txt -Append
+            }
+          } else { 'No service logs were created' | Out-File installed-evidence/services-sanitized.txt }
+          Get-Content installed-evidence/services-sanitized.txt
       - name: Clean uninstall and verify preserved data
         if: always()
         shell: pwsh

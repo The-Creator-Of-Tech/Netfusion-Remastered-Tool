@@ -20,11 +20,15 @@ async function openDashboard(app){
  fs.mkdirSync(output,{recursive:true});let instance;
  try{
   instance=await launch();const win=await instance.firstWindow();
+  await win.waitForURL(/^(file:|http:\/\/127\.0\.0\.1:)/,{timeout:60000});
   await win.waitForLoadState("domcontentloaded");pass("installed Electron executable launches");
+  win.on("pageerror",error=>console.error("Renderer error:",error.message.slice(0,200)));
   if(win.url().startsWith("file:")){
-   await win.getByRole("button",{name:"Start NetFusion"}).click();
+   await win.getByRole("button",{name:"Start NetFusion"}).click();console.log("Clicked visible Start NetFusion control");
+   await win.waitForFunction(()=>location.protocol==="http:"||document.querySelector("#status")?.textContent!=="Ready to configure.",null,{timeout:15000});
   }
-  await win.waitForURL(/^http:\/\/127\.0\.0\.1:/,{timeout:15*60_000});
+  await win.waitForFunction(()=>location.protocol==="http:"||Boolean(document.querySelector("#status")?.textContent?.startsWith("Startup failed")),null,{timeout:15*60_000});
+  if(!win.url().startsWith("http:"))throw new Error(await win.locator("#status").textContent());
   const origin=new URL(win.url()).origin;pass("local managed services, migrations and renderer ready");
   await win.goto(origin+"/register");await win.locator("#name").fill("Controlled Desktop QA");await win.locator("#email").fill(email);await win.locator("#password").fill(password);
   await win.locator('button[type="submit"]').click();await win.waitForURL(/\/login/,{timeout:30000});pass("real original account registration");
@@ -38,6 +42,6 @@ async function openDashboard(app){
   instance=await launch();const restarted=await openDashboard(instance);await restarted.getByText(project,{exact:true}).first().waitFor({timeout:30000});
   pass("original project survives complete desktop process restart");
   await restarted.screenshot({path:path.join(output,"restart.png")});
- }catch(e){results.push({name:"Installed acceptance",status:"FAIL",reason:String(e.message).slice(0,400)});console.error(e.message);process.exitCode=1;if(instance){try{const win=await instance.firstWindow();await win.screenshot({path:path.join(output,"failure.png")});}catch{}}}
+ }catch(e){results.push({name:"Installed acceptance",status:"FAIL",reason:String(e.message).slice(0,400)});console.error(e.message);process.exitCode=1;if(instance){try{const win=await instance.firstWindow();await win.screenshot({path:path.join(output,"failure.png"),fullPage:true});}catch{}}}
  finally{if(instance)await instance.close().catch(()=>{});fs.writeFileSync(path.join(output,"results.json"),JSON.stringify(results,null,2));}
 })();

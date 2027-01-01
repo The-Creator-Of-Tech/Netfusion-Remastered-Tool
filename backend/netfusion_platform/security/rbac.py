@@ -4,7 +4,7 @@ Enforces least-privilege permission checks across administrative, analyst, audit
 """
 
 from enum import Enum
-from typing import Set, Dict, List, Union
+from typing import Set, Dict, List, Union, Optional
 
 
 class Role(str, Enum):

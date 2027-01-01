@@ -2,7 +2,7 @@ import os
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple, Generator
+from typing import Any, Dict, List, Optional, Tuple, Generator, Union
 from .config import SysmonConfig, CollectionMode, EventSourceType
 from .parsers.factory import SysmonParserFactory
 from .bookmark import BookmarkManager

@@ -1,5 +1,5 @@
 import time
-from typing import Any, Dict, List, Type
+from typing import Any, Dict, List, Type, Optional
 from .base import BaseCollector, CollectorContext, CollectionResult, ExecutionState
 from .events import EventPublisher, BaseCollectorEvent
 from .logging import LoggingManager

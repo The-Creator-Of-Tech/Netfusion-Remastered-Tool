@@ -1,4 +1,4 @@
-from typing import Union
+from typing import Union, Any
 from .base import BaseSysmonParser
 from .xml_parser import XmlSysmonParser
 from .win_xml_parser import WindowsEventXmlParser

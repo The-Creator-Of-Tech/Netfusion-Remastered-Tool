@@ -9,8 +9,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function waitFor(fn,label,timeout=120000){const end=Date.now()+timeout;while(Date.now()<end){try{if(await fn())return;}catch{}await sleep(500);}throw new Error(label+" did not become ready.");}
 async function mkdir(dir){await fsp.mkdir(dir,{recursive:true});return dir;}
 class Services{
- constructor(runtime,data,config,progress=()=>{}){this.runtime=runtime;this.data=data;this.config=config;this.progress=progress;this.children=[];this.token=secret();this.env={...process.env,NETFUSION_DESKTOP_TOKEN:this.token};}
+ constructor(runtime,data,config,progress=()=>{}){this.runtime=runtime;this.data=data;this.config=config;this.progress=progress;this.children=[];this.token=secret();this.env={...process.env};this.cancel=new AbortController();this.stopping=false;}
  async run(exe,args,{cwd,env={},name,timeout=120000,background=false}={}){
+  if(this.stopping&&name!=="postgres-stop")throw new Error("Startup cancelled");
   const log=fs.createWriteStream(path.join(await mkdir(path.join(this.data,"logs")),(name||"service")+".log"),{flags:"a"});
   const child=spawn(exe,args,{cwd,env:{...this.env,...env},windowsHide:true,stdio:["ignore","pipe","pipe"]});child.stdout.pipe(log,{end:false});child.stderr.pipe(log,{end:false});
   const exited=new Promise((resolve,reject)=>{child.once("error",reject);child.once("exit",(code)=>resolve(code));});exited.catch(()=>{});child.once("close",()=>log.end());
@@ -23,8 +24,8 @@ class Services{
   const mysqlPort=await port(), pgPort=await port();
   if(cfg.mode==="local"){
    this.progress("Preparing local database engines");
-   const m=await provisionDependency("mysql",this.data,n=>this.progress("Downloading MariaDB: "+n+" MB"));
-   const p=await provisionDependency("postgres",this.data,n=>this.progress("Downloading PostgreSQL: "+n+" MB"));
+   const m=await provisionDependency("mysql",this.data,(n,phase)=>this.progress(phase==="extract"?"Extracting MariaDB engine: "+n+" files":"Downloading MariaDB: "+n+" MB"),AbortSignal.any([this.cancel.signal,AbortSignal.timeout(20*60_000)]));
+   const p=await provisionDependency("postgres",this.data,(n,phase)=>this.progress(phase==="extract"?"Extracting PostgreSQL engine: "+n+" files":"Downloading PostgreSQL: "+n+" MB"),AbortSignal.any([this.cancel.signal,AbortSignal.timeout(20*60_000)]));
    const md=await mkdir(path.join(state,"mysql")),pd=await mkdir(path.join(state,"postgres"));
    const mb=path.join(m,"bin"),pb=path.join(p,"bin");
    this.pg={ctl:path.join(pb,"pg_ctl.exe"),data:pd};
@@ -47,7 +48,7 @@ class Services{
   const legacy="file:"+path.join(state,"legacy.db").replaceAll("\\","/");
   const ports={node:await port(),agent:await port(),front:await port()};
   const benv={DATABASE_URL:this.pgURL,LEGACY_DATABASE_URL:legacy,PORT:String(ports.node),NETFUSION_DESKTOP_TOKEN:this.token};
-  const fenv={DATABASE_URL:this.frontURL,PORT:String(ports.front),HOSTNAME:"127.0.0.1",NEXTAUTH_URL:publicOrigin,NEXTAUTH_SECRET:cfg.authSecret,AUTH_SECRET:cfg.authSecret,AUTH_TRUST_HOST:"true",GROQ_API_KEY:cfg.groqKey||"",NETFUSION_AGENT_URL:"http://127.0.0.1:"+ports.agent,NETFUSION_NODE_URL:"http://127.0.0.1:"+ports.node};
+  const fenv={NETFUSION_DESKTOP_TOKEN:this.token,DATABASE_URL:this.frontURL,PORT:String(ports.front),HOSTNAME:"127.0.0.1",NEXTAUTH_URL:publicOrigin,NEXTAUTH_SECRET:cfg.authSecret,AUTH_SECRET:cfg.authSecret,AUTH_TRUST_HOST:"true",GROQ_API_KEY:cfg.groqKey||"",POSTHOG_KEY:"",NETFUSION_AGENT_URL:"http://127.0.0.1:"+ports.agent,NETFUSION_NODE_URL:"http://127.0.0.1:"+ports.node};
   this.progress("Applying original database schemas (no sample data)");
   let existingMySQL=false, existingPG=false;
   if(cfg.mode==="external"){
@@ -60,7 +61,7 @@ class Services{
     const args=[path.join(cwd,"node_modules","prisma","build","index.js")];
     // Existing external data is never reset or migrated across an unverified
     // schema. A matching schema may be used without touching migration history.
-    if(existing)args.push("migrate","diff","--from-url",env.DATABASE_URL,"--to-schema-datamodel",schema,"--exit-code");
+    if(existing)args.push("migrate","diff","--from-schema-datasource",schema,"--to-schema-datamodel",schema,"--exit-code");
     else args.push("migrate","deploy","--schema",schema);
     await this.run(node,args,{cwd,env,name:"migrations"});
   }
@@ -68,7 +69,7 @@ class Services{
   this.progress("Starting investigation persistence");
   await this.run(node,[path.join(back,"dist","index.js")],{cwd:back,env:benv,name:"persistence",background:true});
   this.nodeURL="http://127.0.0.1:"+ports.node;await waitFor(()=>health(this.nodeURL+"/__desktop/health"),"Persistence database");
-  const agentEnv={...benv,PORT:String(ports.agent),PRISMA_API_BASE_URL:this.nodeURL,NETFUSION_BACKEND_URL:this.nodeURL,BACKEND_URL:this.nodeURL,NETFUSION_DATA_DIR:await mkdir(path.join(state,"agent")),GROQ_API_KEY:cfg.groqKey||"",PYTHONDONTWRITEBYTECODE:"1"};
+  const agentEnv={...benv,PORT:String(ports.agent),PRISMA_API_BASE_URL:this.nodeURL,NETFUSION_BACKEND_URL:this.nodeURL,BACKEND_URL:this.nodeURL,NETFUSION_DATA_DIR:await mkdir(path.join(state,"agent")),GROQ_API_KEY:cfg.groqKey||"",ABUSEIPDB_API_KEY:cfg.abuseKey||"",NVD_API_KEY:cfg.nvdKey||"",PYTHONDONTWRITEBYTECODE:"1"};
   this.progress("Starting investigation agent");
   await this.run(python,[path.join(back,"desktop_entry.py")],{cwd:agentEnv.NETFUSION_DATA_DIR,env:agentEnv,name:"agent",background:true});
   this.agentURL="http://127.0.0.1:"+ports.agent;await waitFor(()=>health(this.agentURL+"/__desktop/health"),"Investigation agent");
@@ -78,6 +79,7 @@ class Services{
   return {front:this.frontURLRuntime,agent:this.agentURL,token:this.token};
  }
  async stop(){
+  if(this.stopping)return;this.stopping=true;this.cancel.abort();
   const headers={"x-netfusion-internal":this.token};
   for(const url of [this.agentURL,this.nodeURL])if(url)try{await fetch(url+"/__desktop/shutdown",{method:"POST",headers,signal:AbortSignal.timeout(2000)});}catch{}
   await sleep(500);

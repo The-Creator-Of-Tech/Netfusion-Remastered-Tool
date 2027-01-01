@@ -43,6 +43,7 @@ export default async function ReportsPage({ params }: Props) {
       projectId={params.id}
       projectName={project.name}
       initialReports={initialReports}
+      aiConfigured={Boolean(process.env.GROQ_API_KEY || process.env.NEXT_PUBLIC_HAS_AI)}
     />
   );
 }

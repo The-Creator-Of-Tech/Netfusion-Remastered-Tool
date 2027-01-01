@@ -9,11 +9,12 @@ const status=text=>{if(win&&!win.isDestroyed())win.webContents.send("setup:statu
 async function loadConfig(){if(!fs.existsSync(configPath()))return null;if(!safeStorage.isEncryptionAvailable())throw new Error("Windows protected storage unavailable.");return JSON.parse(safeStorage.decryptString(await fsp.readFile(configPath())));}
 async function saveConfig(input){
  if(!safeStorage.isEncryptionAvailable())throw new Error("Windows protected storage unavailable.");
- const config={mode:input.mode,authSecret:secret(),mysqlRoot:secret(),mysqlPassword:secret(),pgPassword:secret(),groqKey:typeof input.groqKey==="string"?input.groqKey:""};
+ const config={mode:input.mode,authSecret:secret(),mysqlRoot:secret(),mysqlPassword:secret(),pgPassword:secret(),groqKey:typeof input.groqKey==="string"?input.groqKey:"",abuseKey:typeof input.abuseKey==="string"?input.abuseKey:"",nvdKey:typeof input.nvdKey==="string"?input.nvdKey:""};
  if(input.mode==="external"){
   for(const [name,protocol] of [["mysqlURL","mysql:"],["postgresURL","postgresql:"]]){const u=new URL(input[name]);if(u.protocol!==protocol||!u.hostname||!u.pathname.slice(1))throw new Error("Use valid database URLs.");config[name]=input[name];}
   if(!input.acceptMigrations)throw new Error("Confirm migration permission for dedicated databases first.");
  }else if(input.mode!=="local")throw new Error("Choose a database mode.");
+ await fsp.mkdir(path.dirname(configPath()),{recursive:true});
  await fsp.writeFile(configPath(),safeStorage.encryptString(JSON.stringify(config)),{flag:"wx",mode:0o600});return config;
 }
 async function start(config){
@@ -36,8 +37,8 @@ if(!app.requestSingleInstanceLock())app.quit();else{
  app.whenReady().then(async()=>{
   win=new BrowserWindow({width:1440,height:900,minWidth:900,minHeight:650,backgroundColor:"#0d1422",title:"NetFusion Remastered",icon:path.join(__dirname,"../assets/icon.ico"),webPreferences:{preload:path.join(__dirname,"preload.cjs"),nodeIntegration:false,contextIsolation:true,sandbox:true}});
   session.defaultSession.setPermissionRequestHandler((_,__,cb)=>cb(false));win.setMenuBarVisibility(false);
-  await win.loadFile(path.join(__dirname,"setup.html"));
   ipcMain.handle("setup:start",async(event,input)=>{if(!event.senderFrame.url.startsWith("file:")||event.sender!==win.webContents)throw new Error("Setup access denied");try{const config=await loadConfig()||await saveConfig(input);start(config);return {ok:true};}catch(e){return {ok:false,error:e.message};}});
+  await win.loadFile(path.join(__dirname,"setup.html"));
   try{const cfg=await loadConfig();if(cfg)start(cfg);}catch(e){status(e.message);}
  });
  app.on("window-all-closed",()=>app.quit());
