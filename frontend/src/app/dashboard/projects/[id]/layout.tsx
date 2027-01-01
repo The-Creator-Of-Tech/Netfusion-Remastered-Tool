@@ -43,7 +43,7 @@ export default async function ProjectLayout({ children, params }: Props) {
   }, 0);
   const riskScore = Math.min(100, rawRiskScore);
 
-  let riskLevel = "No Risk";
+  let riskLevel = "Not assessed";
   if (riskScore > 75) riskLevel = "CRITICAL";
   else if (riskScore > 40) riskLevel = "HIGH";
   else if (riskScore > 15) riskLevel = "MEDIUM";

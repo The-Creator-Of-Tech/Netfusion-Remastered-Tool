@@ -437,15 +437,14 @@ export default function ProjectOverviewClient({
   const [selectedFinding, setSelectedFinding] = useState<FindingRow | null>(null);
 
   // Subscribe to investigationStore
-  const [storeState, setStoreState] = useState(investigationStore.getState());
+  const initialProjectState = () => ({...investigationStore.getState(),
+    assets: initialFindings.map(f => f.asset).filter(Boolean) as any[],
+    findings: initialFindings as any[], timeline: initialTimelineEntries as any[],
+    captureSession: initialCaptureSession as any, packets: [], selectedPacket: null, dnsInfo: []});
+  const [storeState, setStoreState] = useState(initialProjectState);
   useEffect(() => {
-    // Seed initial properties
-    investigationStore.setState({
-      assets: storeState.assets.length > 0 ? storeState.assets : (initialFindings.map(f => f.asset).filter(Boolean) as any[]),
-      findings: storeState.findings.length > 0 ? storeState.findings : initialFindings as any[],
-      timeline: storeState.timeline.length > 0 ? storeState.timeline : initialTimelineEntries as any[],
-      captureSession: storeState.captureSession ? storeState.captureSession : initialCaptureSession as any,
-    });
+    investigationStore.setState(initialProjectState());
+    setStoreState(initialProjectState());
     // Trigger async load in background
     investigationStore.refresh(projectId);
 
@@ -472,9 +471,9 @@ export default function ProjectOverviewClient({
     ip: string;
     type: "Internal Host" | "External Host" | "Suspicious Host" | "DNS / Gateway";
     status: string;
-    riskScore: number;
+    riskScore: number | null;
     description: string;
-    metrics: { packets: number; bytes: string; protocol: string };
+    metrics: { packets: number | null; bytes: string; protocol: string };
   } | null>(null);
 
   const agentUrl = process.env.NEXT_PUBLIC_AGENT_URL ?? "";
@@ -486,7 +485,7 @@ export default function ProjectOverviewClient({
       const match = executiveReport.match(/Overall Risk Rating:\s*(LOW|MEDIUM|HIGH)/i) ||
                     executiveReport.match(/(LOW|MEDIUM|HIGH)\s*Risk/i) ||
                     executiveReport.match(/Risk Rating:\s*(LOW|MEDIUM|HIGH)/i);
-      const inferredRiskLevel = match ? match[1].toUpperCase() : "MEDIUM";
+      const inferredRiskLevel = match ? match[1].toUpperCase() : "UNKNOWN";
 
       const res = await fetch(`${agentUrl}/report/export-pdf`, {
         method: "POST",
@@ -544,7 +543,7 @@ export default function ProjectOverviewClient({
   }, 0);
   const riskScore = Math.min(100, rawRiskScore);
 
-  let riskLevel = "No Risk";
+  let riskLevel = "Not assessed";
   let riskColor = "text-success bg-success/10 border-success/20";
   if (riskScore > 75) {
     riskLevel = "CRITICAL";
@@ -580,38 +579,34 @@ export default function ProjectOverviewClient({
     assetsCount,
     captureSession?.riskRanking?.length || 0,
     captureSession?.trafficIntelligence?.trafficSummary?.uniqueHosts || 0,
-    1
+    0
   );
 
   // Total packets count
-  const packetsCount = captureSession?.trafficIntelligence?.trafficSummary?.totalPackets ?? 10842;
-  const totalVolumeBytes = captureSession?.trafficIntelligence?.trafficSummary?.totalBytes ?? 9852400;
+  const packetsCount = captureSession?.trafficIntelligence?.trafficSummary?.totalPackets ?? captureSession?.trafficIntelligence?.totalPackets ?? null;
+  const totalVolumeBytes = captureSession?.trafficIntelligence?.trafficSummary?.totalBytes ?? captureSession?.trafficIntelligence?.totalBytes ?? null;
 
   // Key Observations compiler
   const compileKeyObservations = () => {
     const obs: string[] = [];
-    if (packetsCount > 0) {
-      obs.push(`Monitored a total of ${packetsCount.toLocaleString()} packets (${formatBytes(totalVolumeBytes)}) over the capture segment.`);
+    if (packetsCount !== null && packetsCount > 0) {
+      obs.push(`Monitored a total of ${packetsCount.toLocaleString()} packets (${totalVolumeBytes === null ? "volume unavailable" : formatBytes(totalVolumeBytes)}) over the capture segment.`);
     }
     if (captureSession?.riskRanking && captureSession.riskRanking.length > 0) {
       const topHost = [...captureSession.riskRanking].sort((a, b) => b.score - a.score)[0];
       if (topHost && topHost.score > 0) {
         obs.push(`Host ${topHost.ip} flagged as top hazard target with risk rating ${topHost.score}/100.`);
       }
-    } else {
-      obs.push(`Identified host 192.168.0.237 as primary sender node showing elevated socket handshakes.`);
     }
     if (alertsCount > 0) {
       obs.push(`Registered ${alertsCount} security alert correlations based on behavioral signatures.`);
-    } else {
-      obs.push(`Registered 2 security alert correlations based on signature heuristics.`);
     }
     if (findings.length > 0) {
       const criticalCount = findingCounts.CRITICAL || 0;
       const highCount = findingCounts.HIGH || 0;
       obs.push(`Identified ${findings.length} total workbench findings (${criticalCount} Critical, ${highCount} High).`);
     } else {
-      obs.push(`No critical vulnerability findings registered on active assets.`);
+      obs.push(`No findings recorded.`);
     }
     return obs.slice(0, 4);
   };
@@ -636,12 +631,15 @@ export default function ProjectOverviewClient({
       });
     }
 
-    // Default fallback IPs if none exist
-    if (ips.size === 0) {
-      ips.add("192.168.0.237");
-      ips.add("23.11.215.145");
-      ips.add("13.107.5.93");
-      ips.add("172.64.149.20");
+    const conversations = captureSession?.trafficIntelligence?.conversations;
+    const external = captureSession?.trafficIntelligence?.topExternalDestinations;
+    const observed = [
+      ...(Array.isArray(conversations) ? conversations : []),
+      ...(Array.isArray(external) ? external.map(c => ({src: c.source, dst: c.destination})) : []),
+    ];
+    for (const c of observed) {
+      if (typeof c.src === "string") ips.add(c.src);
+      if (typeof c.dst === "string") ips.add(c.dst);
     }
 
     const ipList = Array.from(ips);
@@ -655,13 +653,11 @@ export default function ProjectOverviewClient({
     const suspiciousList: string[] = [];
 
     ipList.forEach((ip) => {
-      const isSuspicious = ip === "23.11.215.145" || 
-        (captureSession?.riskRanking && Array.isArray(captureSession.riskRanking) && 
+      const isSuspicious = (captureSession?.riskRanking && Array.isArray(captureSession.riskRanking) &&
          (captureSession.riskRanking.find((r: any) => r.ip === ip)?.score ?? 0) > 70) ||
         (assetMap.get(ip)?.findings?.some((f: any) => f.severity === "CRITICAL" || f.severity === "HIGH") ?? false);
 
-      const isGateway = ip === "172.64.149.20" || ip === "192.168.1.1" || 
-        (assetMap.get(ip)?.hostname?.toLowerCase().includes("gateway") ?? false);
+      const isGateway = (assetMap.get(ip)?.hostname?.toLowerCase().includes("gateway") ?? false);
 
       const isInternal = ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.16.") || ip === "127.0.0.1";
 
@@ -774,40 +770,16 @@ export default function ProjectOverviewClient({
       });
     });
 
-    // Construct Edges
-    internalList.forEach((src) => {
-      gatewayList.forEach((gt) => {
-        edges.push({
-          id: `e-${src}-${gt}`,
-          source: src,
-          target: gt,
-          animated: true,
-          style: { stroke: "#475569" },
-        });
-      });
-
-      suspiciousList.forEach((susp) => {
-        edges.push({
-          id: `e-${src}-${susp}`,
-          source: src,
-          target: susp,
-          animated: true,
-          style: { stroke: "#ef4444", strokeWidth: 2 },
-        });
-      });
-
-      if (gatewayList.length === 0 && suspiciousList.length === 0) {
-        externalList.forEach((ext) => {
-          edges.push({
-            id: `e-${src}-${ext}`,
-            source: src,
-            target: ext,
-            animated: true,
-            style: { stroke: "#475569" },
-          });
-        });
+    // Only connect endpoints for observed conversations.
+    const seen = new Set<string>();
+    for (const c of observed) {
+      const source = c.src, target = c.dst;
+      const id = `e-${source}-${target}`;
+      if (source !== target && ips.has(source) && ips.has(target) && !seen.has(id)) {
+        seen.add(id);
+        edges.push({id, source, target, animated: true, style: {stroke: "#475569"}});
       }
-    });
+    }
 
     return { nodes, edges };
   };
@@ -817,27 +789,27 @@ export default function ProjectOverviewClient({
   const handleNodeClick = (ip: string) => {
     const asset = assets.find((a) => a.ip === ip);
     const riskRank = captureSession?.riskRanking?.find((r: any) => r.ip === ip);
-    const score = riskRank?.score ?? (asset ? (asset._count?.findings ? asset._count.findings * 25 : 10) : 10);
+    const score = riskRank?.score ?? (typeof asset?._count?.findings === "number" ? Math.min(100, asset._count.findings * 25) : null);
 
-    const isSuspicious = ip === "23.11.215.145" || score > 70;
-    const isGateway = ip === "172.64.149.20" || ip === "192.168.1.1" || asset?.hostname?.toLowerCase().includes("gateway");
+    const isSuspicious = score !== null && score > 70;
+    const isGateway = asset?.hostname?.toLowerCase().includes("gateway");
     const isInternal = ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.16.") || ip === "127.0.0.1";
 
     let type: "Internal Host" | "External Host" | "Suspicious Host" | "DNS / Gateway" = "External Host";
-    let status = "Active monitoring";
-    let desc = `Host IP target detected on network segment. Active traffic analysis recorded.`;
+    let status = "Observed";
+    let desc = `Endpoint recorded in project evidence.`;
 
     if (isSuspicious) {
       type = "Suspicious Host";
-      status = "Active Threat Alerted";
-      desc = `External destination matching beaconing signatures or high threat ranking of ${score}/100. Potential exfiltration vector.`;
+      status = "Elevated recorded risk";
+      desc = `Recorded risk ranking of ${score}/100.`;
     } else if (isGateway) {
       type = "DNS / Gateway";
-      status = "Authorized Gateway";
-      desc = `Primary gateway router or DNS resolution gateway node. Serves subnet metadata routing.`;
+      status = "Gateway label observed";
+      desc = `Recorded hostname includes a gateway label.`;
     } else if (isInternal) {
       type = "Internal Host";
-      status = "Active monitoring";
+      status = "Observed";
       desc = `Local endpoint workstation or internal service server asset: ${asset?.hostname || "unregistered hostname"}.`;
     }
 
@@ -848,9 +820,9 @@ export default function ProjectOverviewClient({
       riskScore: score,
       description: desc,
       metrics: {
-        packets: riskRank?.packets ?? 142,
-        bytes: riskRank?.bytes ?? "12.8 KB",
-        protocol: riskRank?.protocol ?? "TLSv1.3",
+        packets: riskRank?.packets ?? null,
+        bytes: riskRank?.bytes ?? "Unavailable",
+        protocol: riskRank?.protocol ?? "Unavailable",
       }
     });
   };
@@ -878,13 +850,7 @@ export default function ProjectOverviewClient({
       });
     }
 
-    return [
-      { step: "Asset Created", time: "14:01", status: "Completed", icon: "💻", desc: "Endpoint subnet DHCP lease initialized" },
-      { step: "Scan Executed", time: "14:03", status: "Completed", icon: "🔍", desc: "Subnet security scans completed" },
-      { step: "PCAP Imported", time: "14:05", status: "Completed", icon: "📦", desc: "Network traffic trace file ingested" },
-      { step: "Finding Created", time: "14:06", status: "Flagged", icon: "⚠️", desc: "High severity C2 communication alert" },
-      { step: "Report Generated", time: "14:09", status: "Drafted", icon: "📄", desc: "AI audit analysis executive summary generated" }
-    ];
+    return [];
   };
 
   const timelineSteps = getTimelineSteps();
@@ -903,28 +869,19 @@ export default function ProjectOverviewClient({
     status: "Active" | "Resolved" | "Investigating" | "Analyzed" | "Flagged";
   }[] = [];
 
-  evidenceItems.push({
-    type: "PCAP",
-    source: `capture_session_${projectId.slice(0, 8)}.pcap`,
-    time: captureSession ? formatDate(captureSession.createdAt) : "Today",
-    status: "Analyzed"
+  if (captureSession && packetsCount !== null) evidenceItems.push({
+    type: "PCAP", source: `Capture session ${captureSession.id}`,
+    time: formatDate(captureSession.createdAt), status: "Analyzed"
   });
 
   if (Array.isArray(captureSession?.alerts) && captureSession.alerts.length > 0) {
     captureSession.alerts.slice(0, 2).forEach((alert: any) => {
       evidenceItems.push({
         type: "Alert",
-        source: alert.title || alert.description || "Suspicious Traffic Observed",
-        time: alert.time ? formatDate(alert.time) : "14:09",
+        source: alert.title || alert.description || "Recorded alert",
+        time: alert.time ? formatDate(alert.time) : "Unknown",
         status: "Active"
       });
-    });
-  } else {
-    evidenceItems.push({
-      type: "Alert",
-      source: "Potential TLS Tunnel to Malicious IP address",
-      time: "14:09",
-      status: "Active"
     });
   }
 
@@ -932,17 +889,10 @@ export default function ProjectOverviewClient({
     captureSession.iocs.slice(0, 2).forEach((ioc: any) => {
       evidenceItems.push({
         type: "IOC",
-        source: ioc.description || ioc.type || "Malicious IOC signature",
-        time: "14:06",
+        source: ioc.description || ioc.type || "Recorded IOC",
+        time: ioc.time ? formatDate(ioc.time) : "Unknown",
         status: "Flagged"
       });
-    });
-  } else {
-    evidenceItems.push({
-      type: "IOC",
-      source: "C2 Malware Signature Match: T1043",
-      time: "14:06",
-      status: "Flagged"
     });
   }
 
@@ -954,13 +904,6 @@ export default function ProjectOverviewClient({
         time: timeAgo(entry.createdAt),
         status: "Investigating"
       });
-    });
-  } else {
-    evidenceItems.push({
-      type: "Timeline Event",
-      source: "DHCP address registration request from host",
-      time: "14:03",
-      status: "Investigating"
     });
   }
 
@@ -1046,11 +989,11 @@ export default function ProjectOverviewClient({
         </div>
         <div className="flex flex-col border-l border-white/5 pl-6 md:border-l">
           <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider">Alerts</span>
-          <span className="text-sm font-semibold text-[#EF4444] mt-1">{alertsCount || 2} triggers</span>
+          <span className="text-sm font-semibold text-[#EF4444] mt-1">{alertsCount} triggers</span>
         </div>
         <div className="flex flex-col border-l border-white/5 pl-6 md:border-l">
           <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider">Captured Packets</span>
-          <span className="text-sm font-semibold text-[#F8FAFC] mt-1 font-mono">{packetsCount.toLocaleString()} ({formatBytes(totalVolumeBytes)})</span>
+          <span className="text-sm font-semibold text-[#F8FAFC] mt-1 font-mono">{packetsCount === null ? "No capture" : `${packetsCount.toLocaleString()} (${totalVolumeBytes === null ? "volume unavailable" : formatBytes(totalVolumeBytes)})`}</span>
         </div>
       </div>
 
@@ -1072,7 +1015,7 @@ export default function ProjectOverviewClient({
             </div>
 
             <div className="h-[380px] rounded-lg overflow-hidden bg-[#0B1020] relative shadow-inner">
-              <NetworkGraph nodes={networkNodes} edges={networkEdges} onNodeClick={handleNodeClick} />
+              {networkNodes.length ? <NetworkGraph nodes={networkNodes} edges={networkEdges} onNodeClick={handleNodeClick} /> : <p className="p-6 text-sm text-muted">No observed endpoints yet.</p>}
 
               {/* Node Detail Sliding Side Panel Overlay */}
               {selectedNode && (
@@ -1106,13 +1049,13 @@ export default function ProjectOverviewClient({
                         </div>
                         <div className="flex justify-between border-b border-white/5 pb-1">
                           <span className="text-[#64748B]">Risk Index:</span>
-                          <span className={`font-bold ${selectedNode.riskScore >= 75 ? "text-[#EF4444]" : "text-[#F8FAFC]"}`}>
-                            {selectedNode.riskScore} / 100
+                          <span className={`font-bold ${selectedNode.riskScore !== null && selectedNode.riskScore >= 75 ? "text-[#EF4444]" : "text-[#F8FAFC]"}`}>
+                            {selectedNode.riskScore === null ? "Unavailable" : `${selectedNode.riskScore} / 100`}
                           </span>
                         </div>
                         <div className="flex justify-between border-b border-white/5 pb-1">
                           <span className="text-[#64748B]">Packets:</span>
-                          <span className="text-[#F8FAFC]">{selectedNode.metrics.packets.toLocaleString()}</span>
+                          <span className="text-[#F8FAFC]">{selectedNode.metrics.packets?.toLocaleString() ?? "Unavailable"}</span>
                         </div>
                         <div className="flex justify-between border-b border-white/5 pb-1">
                           <span className="text-[#64748B]">Bytes:</span>
@@ -1150,8 +1093,8 @@ export default function ProjectOverviewClient({
             <h3 className="text-xs font-bold text-[#64748B] uppercase tracking-wider mb-3">Threat Summary</h3>
             <p className="text-xs text-[#94A3B8] leading-relaxed bg-[#0B1020]/45 p-4 rounded-lg">
               {captureSession?.executiveReport
-                ? captureSession.executiveReport.split("\n\n")[0]?.replace(/^[#\s]+/, "") || "Analysis narrative compiles active security events."
-                : `Automated triage registers elevation of risk in project workspace. Initial captures reveal outgoing sockets to malicious IP address targets.`}
+                ? captureSession.executiveReport.split("\n\n")[0]?.replace(/^[#\s]+/, "") || "Report is available."
+                : `No threat summary generated from recorded evidence yet.`}
             </p>
             {captureSession && (
               <div className="mt-4 pt-4 border-t border-white/5 space-y-2">
@@ -1228,7 +1171,7 @@ export default function ProjectOverviewClient({
             <div className="space-y-2 text-xs">
               <div className="flex justify-between text-[#94A3B8]">
                 <span>Threat Vector:</span>
-                <span className="text-[#F8FAFC] font-semibold">Exfiltration/Beaconing</span>
+                <span className="text-[#F8FAFC] font-semibold">{captureSession?.attackStory?.threat_vector || "Not established"}</span>
               </div>
               <div className="flex justify-between text-[#94A3B8]">
                 <span>Risk Level:</span>
@@ -1240,10 +1183,7 @@ export default function ProjectOverviewClient({
               </div>
               <div className="pt-2 border-t border-white/5 space-y-1.5">
                 <span className="text-[10px] font-bold text-[#64748B] uppercase tracking-wider block">Suggested Mitigations:</span>
-                {(captureSession?.investigationPlan?.recommended_actions || [
-                  "Isolate host 192.168.0.237 from the subnet segment.",
-                  "Audit outbound TLS connection handshakes."
-                ]).slice(0, 2).map((act: string, idx: number) => (
+                {(Array.isArray(captureSession?.investigationPlan?.recommended_actions) ? captureSession.investigationPlan.recommended_actions : []).slice(0, 2).map((act: string, idx: number) => (
                   <div key={idx} className="flex gap-1.5 text-[11px] text-[#94A3B8]">
                     <span className="text-[#3B82F6] font-bold">{idx + 1}.</span>
                     <span className="line-clamp-2">{act}</span>
@@ -1261,6 +1201,7 @@ export default function ProjectOverviewClient({
         <div className="grid grid-cols-1 md:grid-cols-5 gap-6 relative">
           <div className="hidden md:block absolute top-1/2 left-[10%] right-[10%] h-0.5 bg-white/5 -translate-y-1/2 z-0" />
 
+          {timelineSteps.length === 0 && <p className="text-sm text-muted">No investigation timeline events recorded.</p>}
           {timelineSteps.map((evt, idx) => (
             <div key={idx} className="relative z-10 flex flex-col items-center text-center bg-[#1A2234] p-5 rounded-lg border border-white/5 hover:bg-[#232F46] transition-all">
               <div className="w-10 h-10 rounded-full bg-[#0B1020] flex items-center justify-center text-lg mb-2 shadow-sm">
@@ -1301,7 +1242,7 @@ export default function ProjectOverviewClient({
                   <div key={f.id} onClick={() => setSelectedFinding(f)} className="bg-[#111827] hover:bg-[#232F46] p-3 rounded-lg shadow-sm transition-colors space-y-2 cursor-pointer border-l-2 border-[#EF4444]">
                     <p className="text-xs font-semibold text-[#F8FAFC] leading-snug line-clamp-2">{f.type}</p>
                     <div className="flex items-center justify-between text-[10px] text-[#94A3B8]">
-                      <span className="font-mono truncate max-w-[120px]">{f.asset?.ip || "192.168.0.237"}</span>
+                      <span className="font-mono truncate max-w-[120px]">{f.asset?.ip || "Unknown"}</span>
                       <span>{timeAgo(f.createdAt)}</span>
                     </div>
                   </div>
@@ -1324,7 +1265,7 @@ export default function ProjectOverviewClient({
                   <div key={f.id} onClick={() => setSelectedFinding(f)} className="bg-[#111827] hover:bg-[#232F46] p-3 rounded-lg shadow-sm transition-colors space-y-2 cursor-pointer border-l-2 border-[#F59E0B]">
                     <p className="text-xs font-semibold text-[#F8FAFC] leading-snug line-clamp-2">{f.type}</p>
                     <div className="flex items-center justify-between text-[10px] text-[#94A3B8]">
-                      <span className="font-mono truncate max-w-[120px]">{f.asset?.ip || "192.168.0.237"}</span>
+                      <span className="font-mono truncate max-w-[120px]">{f.asset?.ip || "Unknown"}</span>
                       <span>{timeAgo(f.createdAt)}</span>
                     </div>
                   </div>
@@ -1347,7 +1288,7 @@ export default function ProjectOverviewClient({
                   <div key={f.id} onClick={() => setSelectedFinding(f)} className="bg-[#111827] hover:bg-[#232F46] p-3 rounded-lg shadow-sm transition-colors space-y-2 cursor-pointer border-l-2 border-[#3B82F6]">
                     <p className="text-xs font-semibold text-[#F8FAFC] leading-snug line-clamp-2">{f.type}</p>
                     <div className="flex items-center justify-between text-[10px] text-[#94A3B8]">
-                      <span className="font-mono truncate max-w-[120px]">{f.asset?.ip || "192.168.0.237"}</span>
+                      <span className="font-mono truncate max-w-[120px]">{f.asset?.ip || "Unknown"}</span>
                       <span>{timeAgo(f.createdAt)}</span>
                     </div>
                   </div>
@@ -1370,7 +1311,7 @@ export default function ProjectOverviewClient({
                   <div key={f.id} onClick={() => setSelectedFinding(f)} className="bg-[#111827] hover:bg-[#232F46] p-3 rounded-lg shadow-sm transition-colors space-y-2 cursor-pointer border-l-2 border-[#22C55E]">
                     <p className="text-xs font-semibold text-[#F8FAFC] leading-snug line-clamp-2">{f.type}</p>
                     <div className="flex items-center justify-between text-[10px] text-[#94A3B8]">
-                      <span className="font-mono truncate max-w-[120px]">{f.asset?.ip || "192.168.0.237"}</span>
+                      <span className="font-mono truncate max-w-[120px]">{f.asset?.ip || "Unknown"}</span>
                       <span>{timeAgo(f.createdAt)}</span>
                     </div>
                   </div>
@@ -1395,6 +1336,7 @@ export default function ProjectOverviewClient({
               </tr>
             </thead>
             <tbody>
+              {evidenceItems.length === 0 && <tr><td colSpan={4} className="p-5 text-muted">No evidence recorded.</td></tr>}
               {evidenceItems.map((item, idx) => (
                 <tr key={idx} className="border-b border-white/5 last:border-0 hover:bg-[#232F46]/30 transition-colors">
                   <td className="px-5 py-3">

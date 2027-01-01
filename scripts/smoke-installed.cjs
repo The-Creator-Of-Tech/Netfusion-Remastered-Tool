@@ -46,13 +46,13 @@ async function openDashboard(app){
   pass("actual original project creation");
   if(!/\/dashboard\/projects\//.test(win.url()))await win.getByText(project,{exact:true}).first().click();
   await win.waitForURL(/\/dashboard\/projects\//,{timeout:30000});
-  await win.getByText("Overview",{exact:true}).first().waitFor({timeout:30000});
+  await win.getByRole("heading",{name:project,exact:true}).waitFor({timeout:30000});await win.getByRole("heading",{name:"Network Topology",exact:true}).waitFor({timeout:30000});await win.getByText("No observed endpoints yet.",{exact:true}).waitFor({timeout:30000});await win.getByText("No capture",{exact:true}).waitFor({timeout:30000});
   pass("actual original project workspace opens against migrated schema");
   await win.screenshot({path:path.join(output,"workspace.png")});
   await closeInstalled(instance);instance=null;
   instance=await launch();const restarted=await openDashboard(instance);await restarted.getByText(project,{exact:true}).first().waitFor({timeout:30000});
   pass("original project survives complete desktop process restart");
-  await restarted.getByText(project,{exact:true}).first().click();await restarted.waitForURL(/\/dashboard\/projects\//,{timeout:30000});await restarted.getByText("Overview",{exact:true}).first().waitFor({timeout:30000});pass("original project workspace remains usable after restart");
+  await restarted.getByText(project,{exact:true}).first().click();await restarted.waitForURL(/\/dashboard\/projects\//,{timeout:30000});await restarted.getByRole("heading",{name:project,exact:true}).waitFor({timeout:30000});await restarted.getByRole("heading",{name:"Network Topology",exact:true}).waitFor({timeout:30000});await restarted.getByText("No observed endpoints yet.",{exact:true}).waitFor({timeout:30000});await restarted.getByText("No capture",{exact:true}).waitFor({timeout:30000});pass("original project workspace remains usable after restart");
   await restarted.screenshot({path:path.join(output,"restart.png")});
  }catch(e){results.push({name:"Installed acceptance",status:"FAIL",reason:String(e.message).slice(0,400)});console.error(e.message);process.exitCode=1;if(instance){try{const win=await instance.firstWindow();await win.screenshot({path:path.join(output,"failure.png"),fullPage:true});}catch{}}}
  finally{
