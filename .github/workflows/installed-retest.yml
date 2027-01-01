@@ -21,20 +21,27 @@ jobs:
           name: NetFusion-Windows-x64-candidate
           run-id: 53094707089
           github-token: ${{ github.token }}
-          path: exact-candidate
+          path: release-windows
       - name: Verify exact prior installer checksum
         shell: pwsh
         run: |
-          $f=Get-ChildItem exact-candidate/*Setup.exe | Select-Object -First 1
-          $want=((Get-Content exact-candidate/SHA256.txt).Trim() -split '\s+')[0]
+          $f=Get-ChildItem release-windows/*Setup.exe | Select-Object -First 1
+          $want=((Get-Content release-windows/SHA256.txt).Trim() -split '\s+')[0]
           $actual=(Get-FileHash $f -Algorithm SHA256).Hash
           if ($actual -ne $want -or $actual -ne "DF11E2059A29CBEEDBEF38545C3720A75DB55832D744584242276BB9184E63D1") { throw 'Installer integrity mismatch' }
           Write-Output "Exact original installer SHA256: $actual"
       - name: Install and exercise original UI
         shell: pwsh
         run: |
-          $f=Get-ChildItem exact-candidate/*Setup.exe | Select-Object -First 1
+          $f=Get-ChildItem release-windows/*Setup.exe | Select-Object -First 1
+          Write-Output "Installer file size: $($f.Length)"
+          Get-Item $f.FullName -Stream * | Select-Object Stream,Length | Format-Table
+          $started=Get-Date
           $installed=Start-Process $f.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($installed.ExitCode -ne 0) {
+            Start-Sleep -Seconds 5
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$started; Id=1000,1001} -ErrorAction SilentlyContinue | Select-Object -First 8 TimeCreated,ProviderName,Id,Message | Format-List
+          }
           if ($installed.ExitCode -ne 0) { throw "Install exit $($installed.ExitCode)" }
           $app=Join-Path $env:LOCALAPPDATA 'Programs/NetFusion Remastered/NetFusion Remastered.exe'
           if (!(Test-Path $app)) { throw 'Installed executable missing' }
