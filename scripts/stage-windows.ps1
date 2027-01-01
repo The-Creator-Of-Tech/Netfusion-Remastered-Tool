@@ -51,7 +51,7 @@ New-Item -ItemType Directory -Force dist/generated | Out-Null
 Copy-Item src/generated/sqlite-client dist/generated/sqlite-client -Recurse -Force
 Pop-Location
 New-Item -ItemType Directory -Force stage/frontend,stage/backend | Out-Null
-foreach($item in @('.next','node_modules','package.json','next.config.mjs','prisma','public')) {
+foreach($item in @('.next','node_modules','package.json','next.config.mjs','prisma','desktop-mysql','public')) {
  if (Test-Path "frontend/$item") { Copy-Item "frontend/$item" stage/frontend -Recurse -Force }
 }
 foreach($item in @('api','core','services','netfusion_collectors','repositories','analysis','models','utils','main.py','desktop_entry.py','node_modules','package.json','dist','prisma','legacy-prisma','desktop-postgres')) {

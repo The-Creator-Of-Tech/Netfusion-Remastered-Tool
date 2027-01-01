@@ -57,13 +57,14 @@ class Services{
     const c2=new Client({connectionString:this.pgURL});await c2.connect();
     try{const r=await c2.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema='public'");existingPG=Number(r.rows[0].n)>0;}finally{await c2.end();}
   }
-  for(const [cwd,env,schema,existing] of [[back,benv,"desktop-postgres/schema.prisma",existingPG],[back,benv,"legacy-prisma/schema.prisma",false],[front,fenv,"prisma/schema.prisma",existingMySQL]]){
+  for(const [cwd,env,schema,existing] of [[back,benv,"desktop-postgres/schema.prisma",existingPG],[back,benv,"legacy-prisma/schema.prisma",false],[front,fenv,"desktop-mysql/schema.prisma",existingMySQL]]){
     const args=[path.join(cwd,"node_modules","prisma","build","index.js")];
     // Existing external data is never reset or migrated across an unverified
     // schema. A matching schema may be used without touching migration history.
     if(existing)args.push("migrate","diff","--from-schema-datasource",schema,"--to-schema-datamodel",schema,"--exit-code");
     else args.push("migrate","deploy","--schema",schema);
     await this.run(node,args,{cwd,env,name:"migrations"});
+    if(!existing)await this.run(node,[path.join(cwd,"node_modules","prisma","build","index.js"),"migrate","diff","--from-schema-datasource",schema,"--to-schema-datamodel",schema,"--exit-code"],{cwd,env,name:"schema-parity"});
   }
   const headers={"x-netfusion-internal":this.token};const health=async(url)=>{const r=await fetch(url,{headers,signal:AbortSignal.timeout(2000)});return r.ok;};
   this.progress("Starting investigation persistence");
