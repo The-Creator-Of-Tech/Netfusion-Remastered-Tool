@@ -89,3 +89,69 @@ jobs:
           name: NetFusion-installed-acceptance-evidence
           path: installed-evidence
           if-no-files-found: warn
+  distribution-acceptance:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: NetFusion-Windows-x64-candidate
+          path: exact-candidate
+      - name: Verify exact prior installer checksum
+        shell: pwsh
+        run: |
+          $f=Get-ChildItem exact-candidate/*Setup.exe | Select-Object -First 1
+          $want=((Get-Content exact-candidate/SHA256.txt).Trim() -split '\s+')[0]
+          $actual=(Get-FileHash $f -Algorithm SHA256).Hash
+          if ($actual -ne $want) { throw 'Installer integrity mismatch' }
+          Write-Output "Exact original installer SHA256: $actual"
+      - name: Install and exercise original UI
+        shell: pwsh
+        run: |
+          $f=Get-ChildItem exact-candidate/*Setup.exe | Select-Object -First 1
+          $installed=Start-Process $f.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw "Install exit $($installed.ExitCode)" }
+          $app=Join-Path $env:LOCALAPPDATA 'Programs/NetFusion Remastered/NetFusion Remastered.exe'
+          if (!(Test-Path $app)) { throw 'Installed executable missing' }
+          node scripts/smoke-installed.cjs "$app" "installed-evidence"
+          if ($LASTEXITCODE -ne 0) { throw 'Installed acceptance failed' }
+      - name: Collect sanitized test-only service diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force installed-evidence | Out-Null
+          $logDir=Join-Path $env:APPDATA 'NetFusion Remastered/logs'
+          if (Test-Path $logDir) {
+            Get-ChildItem $logDir -File -Filter '*.log' | ForEach-Object {
+              $clean=(Get-Content $_.FullName -Tail 30) -replace '(?i)(mysql|postgresql)://\S+', '[database-url]' -replace '(?i)(api.?key|password|token)\s*[:=]\s*\S+', '$1=[redacted]' -replace '\b[0-9a-fA-F]{32,}\b','[redacted]'
+              "=== $($_.Name) ===" | Out-File installed-evidence/services-sanitized.txt -Append
+              $clean | Out-File installed-evidence/services-sanitized.txt -Append
+            }
+          } else { 'No service logs were created' | Out-File installed-evidence/services-sanitized.txt }
+          Get-Content installed-evidence/services-sanitized.txt
+      - name: Uninstall exact candidate
+        if: always()
+        shell: pwsh
+        run: |
+          $base=Join-Path $env:LOCALAPPDATA 'Programs/NetFusion Remastered'
+          $uninstaller=Join-Path $base 'Uninstall NetFusion Remastered.exe'
+          if(Test-Path $uninstaller){
+            $store=Join-Path $env:APPDATA 'NetFusion Remastered'
+            $wasData=Test-Path $store
+            $u=Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
+            if ($u.ExitCode -ne 0 -or (Test-Path (Join-Path $base 'NetFusion Remastered.exe'))) { throw 'Uninstall failed' }
+            if ($wasData -and !(Test-Path $store)) { throw 'Uninstall removed data' }
+            Write-Output 'Native Windows uninstall verification passed'
+          }else{Write-Output 'Uninstaller absent'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: NetFusion-downloaded-installer-evidence
+          path: installed-evidence
+          if-no-files-found: warn
