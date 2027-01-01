@@ -13,7 +13,8 @@ async function closeInstalled(instance){
 }
 async function openDashboard(app){
  const win=await app.firstWindow();
- await win.waitForURL(/^http:\/\/127\.0\.0\.1:/,{timeout:15*60_000});
+ await win.waitForURL(/^http:\/\/127\.0\.0\.1:/,{waitUntil:"domcontentloaded",timeout:15*60_000});
+ await win.waitForLoadState("load");
  const origin=new URL(win.url()).origin;
  await win.goto(origin+"/dashboard");
  if(win.url().includes("/login")){

@@ -24,8 +24,22 @@ async function start(config){
   const targets=await services.start(gateway.origin);gateway.setTargets(targets);
   const filter={urls:[gateway.origin+"/*"]};
   session.defaultSession.webRequest.onBeforeSendHeaders(filter,(details,callback)=>{const headers={...details.requestHeaders};if(details.webContentsId===win.webContents.id||details.initiator===gateway.origin)headers["X-NetFusion-Desktop"]=gateway.browserToken;callback({requestHeaders:headers});});
-  await win.loadURL(gateway.origin);
- }catch(e){status("Startup failed. "+String(e.message).replace(/(?:mysql|postgresql):\/\/[^\s]+/g,"[database URL]"));await services?.stop();gateway?.close();}
+  // The managed services are healthy at this point. A renderer's own
+  // navigation may supersede the initial home-page load (ERR_ABORTED).
+  // Such a navigation must not tear down the databases and HTTP services.
+  try { await win.loadURL(gateway.origin); }
+  catch (e) {
+   const aborted=e?.code==="ERR_ABORTED"||e?.errno===-3||String(e?.message).includes("ERR_ABORTED");
+   if(!aborted||win.isDestroyed()||new URL(win.webContents.getURL()).origin!==gateway.origin)throw e;
+   await fsp.appendFile(path.join(app.getPath("userData"),"logs","desktop-lifecycle.log"),"Initial renderer navigation superseded; healthy services retained.\n").catch(()=>{});
+  }
+ }catch(e){
+  const message=String(e.message).replace(/(?:mysql|postgresql):\/\/[^\s]+/g,"[database URL]");
+  status("Startup failed. "+message);
+  await fsp.mkdir(path.join(app.getPath("userData"),"logs"),{recursive:true}).catch(()=>{});
+  await fsp.appendFile(path.join(app.getPath("userData"),"logs","desktop-lifecycle.log"),"Startup failed: "+message.slice(0,500)+"\n").catch(()=>{});
+  await services?.stop();gateway?.close();
+ }
  finally{starting=false;}
 }
 function allowNavigation(webContents){webContents.on("will-navigate",(e,url)=>{try{if(gateway&&new URL(url).origin===gateway.origin)return;if(new URL(url).protocol==="file:"&&!gateway)return;e.preventDefault();if(/^https?:\/\//.test(url)&&!url.startsWith("http://127.0.0.1:"))shell.openExternal(url);}catch{e.preventDefault();}});
