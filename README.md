@@ -1,5 +1,13 @@
 # NetFusion Remastered — Windows desktop migration candidate
 
+## ⬇️ Download for Windows
+
+**[Download NetFusion Remastered — Windows x64 (355 MB)](https://github.com/The-Creator-Of-Tech/Netfusion-Remastered-Tool/actions/runs/53100650787/artifacts/18386660653)**
+
+Windows 10/11 x64 • ZIP containing the candidate installer • GitHub sign-in required.
+
+Extract the ZIP and run the setup installer after verifying its SHA-256. This is the unsigned Windows candidate from the [successful build](https://github.com/The-Creator-Of-Tech/Netfusion-Remastered-Tool/actions/runs/53100650787), not a signed stable release. The Actions artifact expires on April 1, 2027; see the build page for evidence and availability.
+
 This repository packages **the original NetFusion frontend and backend**, not NetFusion 2.0's business logic. The original APIs, Prisma models and page routes are retained, with a desktop lifecycle and the requested visual theme. See `qa/FRONTEND-PARITY.md`.
 
 ## Installation
