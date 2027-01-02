@@ -1,0 +1,55 @@
+name: Publish verified Windows candidate
+on:
+  push:
+    branches: [release/publish-windows-candidate-20270101]
+    paths: [.github/workflows/publish-windows-candidate-20270101.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'The-Creator-Of-Tech/Netfusion-Remastered-Tool'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: The-Creator-Of-Tech/Netfusion-Remastered-Tool
+    steps:
+      - name: Retrieve and verify exact previously tested installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/The-Creator-Of-Tech/Netfusion-Remastered-Tool/actions/artifacts/18386660653 > artifact.json
+          jq -e '.id == 18386660653 and .name == "NetFusion-Windows-x64-candidate" and .expired == false and .workflow_run.id == 53100650787 and .workflow_run.head_sha == "2627efe58153636a8e0fd3766f1c8c68bd28783b" and .digest == "sha256:1a5214c77b7e864dbd10f3c9eb5de5a12c8b373c378bc8212c74f41d9fb72644"' artifact.json >/dev/null
+          gh api repos/The-Creator-Of-Tech/Netfusion-Remastered-Tool/actions/artifacts/18386660653/zip > candidate.zip
+          echo "1a5214c77b7e864dbd10f3c9eb5de5a12c8b373c378bc8212c74f41d9fb72644  candidate.zip" | sha256sum -c -
+          python - <<'PY'
+          import hashlib, pathlib, shutil, zipfile
+          name = "NetFusion-Remastered-1.0.0-Windows-x64-Setup.exe"
+          expected = "4e6b54de603e569de2b7918d7191a6f8c808ed4f40a232d9fd34f1cb3183e9a6"
+          size = 357690069
+          with zipfile.ZipFile("candidate.zip") as archive:
+              match = [x for x in archive.infolist() if x.filename == name]
+              assert len(match) == 1 and match[0].file_size == size
+              with archive.open(match[0]) as source, open(name, "xb") as target:
+                  shutil.copyfileobj(source, target)
+          with open(name, "rb") as f:
+              assert hashlib.file_digest(f, "sha256").hexdigest() == expected
+          assert pathlib.Path(name).stat().st_size == size
+          pathlib.Path("SHA256.txt").write_text(f"{expected}  {name}\n", encoding="ascii")
+          PY
+      - name: Stage, verify and publish only the installer and SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v1.0.0-windows-candidate.20270101
+          installer=NetFusion-Remastered-1.0.0-Windows-x64-Setup.exe
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it."
+            exit 1
+          fi
+          gh release create "$tag" "$installer" SHA256.txt --target 2627efe58153636a8e0fd3766f1c8c68bd28783b --draft --prerelease --title "NetFusion Remastered 1.0.0 — Windows candidate" --notes "Unsigned Windows 10/11 x64 candidate; exact installer from successful CI run 53100650787. Verify SHA256.txt before installing. Hosted installation and download acceptance passed; this is not a signed stable release. Only inspect traffic you are authorized to inspect. See repository documentation for prerequisites and limitations."
+          gh release view "$tag" --json isDraft,isPrerelease,assets > draft.json
+          jq -e --arg name "$installer" '.isDraft and .isPrerelease and (.assets | length == 2) and (.assets | any(.name == $name and .size == 357690069)) and (.assets | any(.name == "SHA256.txt" and .size > 64))' draft.json >/dev/null
+          gh release edit "$tag" --draft=false --prerelease
+          gh release view "$tag" --json url,isDraft,isPrerelease,assets
