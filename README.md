@@ -2,16 +2,18 @@
 
 ## ⬇️ Download for Windows
 
-**[Download NetFusion Remastered — Windows x64 (355 MB)](https://github.com/The-Creator-Of-Tech/Netfusion-Remastered-Tool/actions/runs/53100650787/artifacts/18386660653)**
+**[Download NetFusion Remastered — Windows x64 Setup.exe (358 MB)](https://github.com/The-Creator-Of-Tech/Netfusion-Remastered-Tool/releases/download/v1.0.0-windows-candidate.20270101/NetFusion-Remastered-1.0.0-Windows-x64-Setup.exe)**
 
-Windows 10/11 x64 • ZIP containing the candidate installer • GitHub sign-in required.
+Windows 10/11 x64 • Direct installer • No GitHub sign-in required or Actions artifact expiry.
 
-Extract the ZIP and run the setup installer after verifying its SHA-256. This is the unsigned Windows candidate from the [successful build](https://github.com/The-Creator-Of-Tech/Netfusion-Remastered-Tool/actions/runs/53100650787), not a signed stable release. The Actions artifact expires on April 1, 2027; see the build page for evidence and availability.
+[Release notes and SHA-256](https://github.com/The-Creator-Of-Tech/Netfusion-Remastered-Tool/releases/tag/v1.0.0-windows-candidate.20270101) · [SHA256.txt](https://github.com/The-Creator-Of-Tech/Netfusion-Remastered-Tool/releases/download/v1.0.0-windows-candidate.20270101/SHA256.txt)
+
+Verify the checksum before running the installer. This is the exact unsigned Windows candidate from the [successful build](https://github.com/The-Creator-Of-Tech/Netfusion-Remastered-Tool/actions/runs/53100650787), published as a prerelease rather than a signed stable release.
 
 This repository packages **the original NetFusion frontend and backend**, not NetFusion 2.0's business logic. The original APIs, Prisma models and page routes are retained, with a desktop lifecycle and the requested visual theme. See `qa/FRONTEND-PARITY.md`.
 
 ## Installation
-Windows 10/11 x64, standard user, internet and at least 4 GB free space. Download the Windows candidate installer from the exact successful GitHub Actions build, run the installer and launch NetFusion. The unsigned build can display a Windows publisher warning; verify the build's SHA-256 before installing. Select local databases and allow the initial vendor downloads. The alternative is an existing dedicated MySQL and PostgreSQL database; use backups and explicitly authorize the original migrations. Existing nonempty external databases are schema-checked and used only if they match; they are never reset or migrated blindly. Error recovery: keep the per-user state directory backed up before configuration changes. No default credentials or sample database are created. Register through the original NetFusion sign-up page.
+Windows 10/11 x64, standard user, internet and at least 4 GB free space. Download the Windows candidate installer from GitHub Releases above, verify it, run the installer and launch NetFusion. The unsigned build can display a Windows publisher warning; verify the build's SHA-256 before installing. Select local databases and allow the initial vendor downloads. The alternative is an existing dedicated MySQL and PostgreSQL database; use backups and explicitly authorize the original migrations. Existing nonempty external databases are schema-checked and used only if they match; they are never reset or migrated blindly. Error recovery: keep the per-user state directory backed up before configuration changes. No default credentials or sample database are created. Register through the original NetFusion sign-up page.
 
 Local database and capture files persist in the Windows per-user application data directory. Uninstall preserves the user's data. Do not delete that directory without a backup. The original external integrations need the user's own permitted provider access. First-run settings optionally accept Groq, AbuseIPDB and NVD keys in Windows-protected storage. An unconfigured or unreachable provider is not reported as healthy. Standalone local project invitation URLs are loopback-only, so sharing with remote teammates requires an independently authorized shared deployment; this is not verified here. TShark/Nmap and Npcap are separate legitimate vendor prerequisites; installation of capture drivers is not silently performed. Only capture traffic you are authorized to inspect. Missing APIs or prerequisites are not deemed working.
 
